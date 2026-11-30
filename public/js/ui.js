@@ -2013,11 +2013,14 @@ async function selectRole(roleId, isCreatingNewChat = false) {
 
     // Only explicit New Work or a persisted pending-new state may clear the chat.
     if (pendingRuntime?.providerId && pendingRuntime.providerId !== currentProvider) {
-      await window.selectProvider(pendingRuntime.providerId, {
-        preserveActiveStream: true, activateConversation: false, restoreConversation: false
+      const switched = await window.selectProvider(pendingRuntime.providerId, {
+        preserveActiveStream: true, activateConversation: false, restoreConversation: false,
+        expectedRoleId: role.id, preserveRoleId: role.id
       });
+      if (!switched) throw new Error('無法恢復此 Role 的 Provider 設定。');
     }
     if (version !== roleSelectionVersion) return false;
+    if (pendingRuntime) window.applyPendingRoleRuntimeSettings?.(pendingRuntime, role.id);
     if (isCreatingNewChat) await prepareNewRoleRuntime(role.id);
     if (version !== roleSelectionVersion) return false;
     activateRoleIdentity(role);
@@ -2059,7 +2062,8 @@ async function selectRole(roleId, isCreatingNewChat = false) {
           if (!restored) throw new Error('Previous conversation is unavailable');
         } else if (previousProviderId !== currentProvider) {
           await window.selectProvider(previousProviderId, {
-            preserveActiveStream: true, activateConversation: false, restoreConversation: false
+            preserveActiveStream: true, activateConversation: false, restoreConversation: false,
+            expectedRoleId: previousRoleId, preserveRoleId: previousRoleId
           });
         }
         if (version === roleSelectionVersion && roleMeta(previousRoleId)) {
@@ -2168,7 +2172,7 @@ function renderProviderOptions() {
   if (!providerOptionsContainer) return;
   providerOptionsContainer.style.gridTemplateColumns = `repeat(${Math.min(availableProviders.length, 3)}, minmax(0, 1fr))`;
   providerOptionsContainer.innerHTML = availableProviders.map(provider => `
-    <button type="button" data-provider="${escapeHtml(provider.id)}" onclick="selectProvider('${escapeHtml(provider.id)}')" class="provider-option px-3 py-2 rounded-xl border text-xs font-bold transition active:scale-95">
+    <button type="button" data-provider="${escapeHtml(provider.id)}" onclick="selectProvider('${escapeHtml(provider.id)}', { preserveRoleId: currentRoleId || DEFAULT_ROLE_ID })" class="provider-option px-3 py-2 rounded-xl border text-xs font-bold transition active:scale-95">
       ${provider.icon || '🤖'} ${escapeHtml(provider.label)}${provider.unavailable ? '（未安裝）' : ''}
     </button>
   `).join('');
@@ -2179,15 +2183,47 @@ function renderProviderOptions() {
   });
 }
 
-window.selectProvider = async function(providerId, { preserveActiveStream = false, activateConversation = true, restoreConversation = true, expectedRoleId = null } = {}) {
+window.selectProvider = async function(providerId, { preserveActiveStream = false, activateConversation = true, restoreConversation = true, expectedRoleId = null, preserveRoleId = null } = {}) {
   if (!availableProviders.some(provider => provider.id === providerId) || providerId === currentProvider) return false;
+
+  const retainedRoleId = typeof preserveRoleId === 'string' && preserveRoleId.trim()
+    ? preserveRoleId.trim() : null;
+  let roleConversationId = null;
+  if (retainedRoleId && restoreConversation) {
+    // Provider-wide active_conv_id is only a browsing convenience. Another
+    // Role may own that provider's most recently opened conversation.
+    if (typeof window.loadConversations === 'function') {
+      await window.loadConversations({ force: true });
+    }
+    if ((window.getConversationHistoryLoadErrors?.() || []).includes(providerId)) {
+      window.showContextToast?.('無法讀取此 Provider 的對話清單；目前 Role 與對話保持不變。');
+      return false;
+    }
+    const conversations = window.getCachedConversations?.() || [];
+    const match = conversations
+      .filter(conversation => conversation.provider === providerId &&
+        conversation.roleAssignment === 'assigned' && conversation.roleId === retainedRoleId &&
+        typeof conversation.id === 'string' && conversation.id)
+      .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0) ||
+        String(b.id).localeCompare(String(a.id)))[0];
+    roleConversationId = match?.id || null;
+  }
+
   if (isStreaming && !preserveActiveStream && typeof window.stopGeneration === 'function') {
     await window.stopGeneration();
   }
   currentProvider = providerId;
   localStorage.setItem('crew_current_provider', currentProvider);
-  const storedConversationId = localStorage.getItem(activeConversationStorageKey());
-  currentConversationId = restoreConversation && storedConversationId !== '__new__' ? storedConversationId : null;
+  const activeKey = providerStorageKey('active_conv_id', providerId);
+  const storedConversationId = localStorage.getItem(activeKey);
+  currentConversationId = retainedRoleId && restoreConversation
+    ? roleConversationId
+    : restoreConversation && storedConversationId !== '__new__' ? storedConversationId : null;
+  if (retainedRoleId && restoreConversation) {
+    localStorage.setItem(activeKey, roleConversationId || '__new__');
+    currentRoleId = retainedRoleId;
+    localStorage.setItem('crew_current_role', retainedRoleId);
+  }
   const models = availableModels.filter(model => (model.provider || 'antigravity') === currentProvider);
   const savedModelKey = providerStorageKey('current_model');
   currentModel = localStorage.getItem(savedModelKey) || (models.find(model => model.isDefault) || models[0] || {}).id || 'gemini-3.7-flash';
@@ -2201,14 +2237,21 @@ window.selectProvider = async function(providerId, { preserveActiveStream = fals
   await loadModelsList();
   // Keep model modal open so user can pick the model for the switched provider!
   let restored = true;
-  if (currentConversationId) restored = await loadConversationHistory(currentConversationId, { activate: activateConversation, expectedRoleId });
+  if (currentConversationId) {
+    restored = await loadConversationHistory(currentConversationId, {
+      activate: activateConversation, expectedRoleId: expectedRoleId || retainedRoleId
+    });
+  }
   else {
     messagesContainer.innerHTML = '';
-    const activeRoleName = roleMeta()?.name || '';
+    const activeRoleName = roleMeta(retainedRoleId || currentRoleId)?.name || '';
     appendMessage('assistant', activeRoleName
       ? `🧠 ${activeRoleName} 已切換 Provider；目前是新的工作 Context。`
       : (providerConfig().greeting || '已開啟新的工作 Context。'));
     if (headerTitle) headerTitle.textContent = '新工作';
+    if (retainedRoleId && restoreConversation) {
+      await prepareNewRoleRuntime(retainedRoleId);
+    }
   }
   loadConversations();
   window.requestProviderPrewarm();
@@ -2298,9 +2341,13 @@ window.applyConversationSettings = function(settings) {
     localStorage.setItem('crew_current_provider', currentProvider);
     renderProviderOptions();
   }
-  const roleId = settings.roleId || settings.role_id || DEFAULT_ROLE_ID;
-  currentRoleId = roleId;
-  localStorage.setItem('crew_current_role', currentRoleId);
+  // Legacy/unassigned conversations may not have a Role owner yet. Loading
+  // one in the background must not silently replace the Role the user chose.
+  const roleId = settings.roleId || settings.role_id;
+  if (typeof roleId === 'string' && roleId.trim()) {
+    currentRoleId = roleId.trim();
+    localStorage.setItem('crew_current_role', currentRoleId);
+  }
   if (settings.workspace) {
     currentWorkspace = settings.workspace;
     localStorage.setItem('crew_current_workspace', currentWorkspace);
@@ -2336,6 +2383,27 @@ window.applyConversationSettings = function(settings) {
     updateModelUI();
     updateEffortUI();
   }
+  return true;
+};
+
+window.applyPendingRoleRuntimeSettings = function(runtime, expectedRoleId = currentRoleId || DEFAULT_ROLE_ID) {
+  if (!runtime || runtime.pendingNew !== true || runtime.conversationId ||
+      (runtime.roleId && runtime.roleId !== expectedRoleId) ||
+      (runtime.providerId && runtime.providerId !== currentProvider)) return false;
+
+  const providerModels = availableModels.filter(model => (model.provider || 'antigravity') === currentProvider);
+  const selectedModel = providerModels.find(model => model.id === runtime.model);
+  if (typeof runtime.model === 'string' && runtime.model.trim()) {
+    currentModel = runtime.model.trim();
+    localStorage.setItem(providerStorageKey('current_model'), currentModel);
+  }
+  const supported = selectedModel?.supportedReasoningEfforts || ['low', 'medium', 'high'];
+  currentEffort = supported.includes(runtime.effort)
+    ? runtime.effort
+    : (selectedModel?.defaultReasoningEffort || supported[0] || 'low');
+  localStorage.setItem(providerStorageKey('current_effort'), currentEffort);
+  updateModelUI();
+  updateEffortUI();
   return true;
 };
 
@@ -2455,7 +2523,10 @@ window.selectModel = function(modelId) {
   toggleModelModal(false);
   if (navigator.vibrate) navigator.vibrate(20);
   console.log(`🤖 已切換 AI 核心模型至: ${currentModel}`);
-  window.saveCurrentConversationSettings({ model: currentModel, effort: currentEffort });
+  const persistence = currentConversationId
+    ? window.saveCurrentConversationSettings?.({ model: currentModel, effort: currentEffort })
+    : prepareNewRoleRuntime(currentRoleId || DEFAULT_ROLE_ID);
+  Promise.resolve(persistence).catch(error => console.warn('[Role Runtime] Model preference save failed:', error.message));
   window.requestProviderPrewarm();
 };
 
@@ -2466,7 +2537,10 @@ window.selectEffort = function(effortId) {
   renderEffortOptions();
   if (navigator.vibrate) navigator.vibrate(20);
   console.log(`🧠 已切換思考強度至: ${currentEffort}`);
-  window.saveCurrentConversationSettings({ effort: currentEffort });
+  const persistence = currentConversationId
+    ? window.saveCurrentConversationSettings?.({ effort: currentEffort })
+    : prepareNewRoleRuntime(currentRoleId || DEFAULT_ROLE_ID);
+  Promise.resolve(persistence).catch(error => console.warn('[Role Runtime] Effort preference save failed:', error.message));
   window.requestProviderPrewarm();
 };
 

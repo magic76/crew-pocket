@@ -928,6 +928,7 @@ function initAppAndListeners() {
       await loadWorkspaces().catch(error => console.warn('[Role Restore] Roles unavailable:', error));
       const savedRoleId = localStorage.getItem('crew_current_role') || window.getCurrentRoleId?.();
       const savedConvId = localStorage.getItem(activeConversationStorageKey());
+      let pendingNewRoleRuntime = null;
       const restorePromise = (async () => {
         let roleRuntime = null;
         try {
@@ -942,10 +943,13 @@ function initAppAndListeners() {
         // Role Runtime is canonical. A provider-wide active_conv_id might
         // point at another Role, so never blindly open the provider's first work.
         if (roleRuntime?.pendingNew && !roleRuntime.conversationId) {
+          pendingNewRoleRuntime = roleRuntime;
           if (roleRuntime.providerId && roleRuntime.providerId !== currentProvider) {
-            await window.selectProvider(roleRuntime.providerId, {
-              preserveActiveStream: true, activateConversation: false, restoreConversation: false
+            const switched = await window.selectProvider(roleRuntime.providerId, {
+              preserveActiveStream: true, activateConversation: false, restoreConversation: false,
+              expectedRoleId: savedRoleId, preserveRoleId: savedRoleId
             });
+            if (!switched) throw new Error('無法恢復此 Role 的 Provider 設定');
           }
           currentConversationId = null;
           localStorage.setItem(activeConversationStorageKey(), '__new__');
@@ -983,6 +987,9 @@ function initAppAndListeners() {
       const modelsData = await modelsReady;
       applyAvailableModelDefaults(modelsData);
       await restorePromise;
+      if (pendingNewRoleRuntime) {
+        window.applyPendingRoleRuntimeSettings?.(pendingNewRoleRuntime, savedRoleId);
+      }
     } catch (e) {
       console.error('Init load error:', e);
       updateModelUI();
