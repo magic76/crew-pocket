@@ -16,7 +16,7 @@ import java.util.concurrent.Future
 
 class EmbeddedCodexBridge(private val context: Context, private val bridgeToken: String) {
     companion object {
-        // 8766 belongs to Crew Helper's private bridge. Keep Crew Pocket isolated.
+        // Keep the embedded Crew Pocket Codex bridge on its private port.
         const val PORT = 8767
         private const val TAG = "EmbeddedCodexBridge"
         private const val CODEX_LIBRARY = "libcodex_exec.so"
