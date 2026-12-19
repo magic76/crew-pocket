@@ -7,14 +7,14 @@ export PATH="$HOME/.local/bin:$PREFIX/bin:$PATH"
 provider="${1:-}"
 case "$provider" in
   codex)
-    command -v npm >/dev/null 2>&1 || {
-      echo "npm is required to update Codex" >&2
+    command -v pkg >/dev/null 2>&1 || {
+      echo "Termux pkg is required to update Codex" >&2
       exit 1
     }
-    echo "Updating Codex..."
-    # This package's Termux postinstall rewrites its /usr/bin/env shebangs.
-    # Allow only this package's install script for this invocation.
-    npm install -g --allow-scripts=@mmmbuto/codex-cli-termux @mmmbuto/codex-cli-termux@latest
+    echo "Refreshing Termux package lists..."
+    pkg update
+    echo "Installing or updating the official Termux Codex package..."
+    pkg install -y codex
     echo "Codex version:"
     codex --version
     ;;
