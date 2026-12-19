@@ -13,8 +13,8 @@ case "$provider" in
     }
     echo "Refreshing Termux package lists..."
     pkg update
-    echo "Installing or updating the official Termux Codex package..."
-    pkg install -y codex
+    echo "Installing or updating the official Termux Codex package and OpenSSL runtime..."
+    apt-get -y -o Dpkg::Options::=--force-confold install codex openssl
     echo "Codex version:"
     codex --version
     ;;
