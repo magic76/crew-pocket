@@ -22,7 +22,7 @@ async function run() {
   assert.ok(prompt.includes('[OWN ROLE CONTEXT]'));
   assert.ok(prompt.includes('handled inside your own current conversation'));
   assert.ok(prompt.includes("sender's Context, Memory, Conversation, Project, workspace and tool state are not copied"));
-  assert.ok(prompt.includes('do not modify files, run tools, build, execute commands, or delegate'));
+  assert.ok(!prompt.includes('do not modify files, run tools, build, execute commands, or delegate'));
   assert.ok(prompt.includes('Do not call send_message yourself'));
 
   const settingsByProvider = {
