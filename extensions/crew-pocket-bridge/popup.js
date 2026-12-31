@@ -166,6 +166,9 @@ document.addEventListener('DOMContentLoaded', () => {
       : '尚無 Agent 進度訊息。執行任務後可關閉 popup；工具列圖示會顯示 RUN、WAIT、OK 或 ERR。';
   }
 
+  const agentActivityRefresh = setInterval(loadAgentActivity, 1500);
+  window.addEventListener('unload', () => clearInterval(agentActivityRefresh));
+
   enableDebugJsBtn.addEventListener('click', async () => {
     const tab = await getTargetTab();
     if (!tab?.id) {

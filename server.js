@@ -2865,6 +2865,7 @@ async function handleChatTurn(req, res, submittedBody = null) {
     let policyWarned = false;
     let activeConversationId = conversation_id || null;
     let streamedResponse = '';
+    let lastExtensionActivityAt = 0;
     let settingsCheckpoint = Promise.resolve();
     const feedbackTools = new Map();
 
@@ -3257,6 +3258,11 @@ async function handleChatTurn(req, res, submittedBody = null) {
           // response on every token makes one long answer O(n²) in SSE bytes
           // and JSON serialization work on the phone.
           streamedResponse += event.delta || '';
+          const activityNow = Date.now();
+          if (activityNow - lastExtensionActivityAt >= 1500) {
+            lastExtensionActivityAt = activityNow;
+            extensionBridge.publishAgentActivity({ state: 'progress', message: streamedResponse.slice(-900) });
+          }
           sendEvent('chunk', { delta: event.delta });
         } else if (event.type === 'reasoning_delta') {
           sendEvent('thought', { delta: event.delta });
@@ -3301,6 +3307,7 @@ async function handleChatTurn(req, res, submittedBody = null) {
             return;
           }
           broadcastCrewStatusEvent('turn-error', role?.id || null);
+          extensionBridge.publishAgentActivity({ state: 'error', message: event.message || 'Agent 遇到錯誤' });
           finish({ error: event.message, error_code: event.errorCode, response: event.response,
             failureAttribution: event.failureAttribution,
             status: event.status || 'failed', provider: providerId,
@@ -3310,6 +3317,7 @@ async function handleChatTurn(req, res, submittedBody = null) {
               .catch(error => console.warn('[Crew Messages] Queue drain failed:', error.message)));
           }
         } else if (event.type === 'turn_completed') {
+          extensionBridge.publishAgentActivity({ state: 'complete', message: event.response || streamedResponse || 'Agent 已完成' });
           if (role?.id) {
             // A zero-model checkpoint is independent of the stream response.
             setImmediate(() => dreamingManager.recordTurn({

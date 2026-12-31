@@ -14,7 +14,16 @@ if (!roleId || !/^[A-Za-z0-9._-]{1,160}$/.test(roleId)) {
   process.exit(2);
 }
 
-const tools = createCrewMcpTools({ roleId });
+const extensionCommand = async command => {
+  const response = await fetch('http://127.0.0.1:8000/api/extension/command', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command),
+    signal: AbortSignal.timeout(30000)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(String(result.error || 'Extension command failed (HTTP ' + response.status + ')'));
+  return result;
+};
+const tools = createCrewMcpTools({ roleId, extensionCommand });
 // Fail closed when a configured role has been deleted.
 try {
   await tools.crew_whoami();
@@ -112,5 +121,15 @@ addTool('crew_get_task_status', 'Read the progress and result of a task you own 
   z.object({ taskId: bounded(80) }), args => tools.crew_get_task_status(args));
 addTool('crew_report_done', 'Submit findings for a running task assigned to your Role.',
   z.object({ taskId: bounded(80), summary: bounded(2000) }), args => tools.crew_report_done(args));
+
+addTool('crew_extension_page_eval', 'Inspect the current browser page with bounded JavaScript after the user enables page access in the extension popup.',
+  z.object({ code: bounded(8192) }), args => tools.crew_extension_page_eval(args));
+addTool('crew_extension_page_action', 'Click, type into a non-password field, or scroll the current browser page after the user enables page access in the extension popup. Verify consequential state with read-only inspection.',
+  z.object({ action: z.enum(['CLICK', 'TYPE', 'SCROLL']), selector: z.string().max(500).optional(),
+    text: z.string().max(2000).optional(), direction: z.enum(['top', 'bottom']).optional(),
+    y: z.number().min(0).max(1000000).optional() }), args => tools.crew_extension_page_action(args));
+addTool('crew_extension_agent_message', 'Send a short state and progress message to the Crew Pocket extension popup and toolbar badge.',
+  z.object({ state: z.enum(['started', 'progress', 'waiting', 'complete', 'blocked', 'error']).optional(),
+    message: bounded(1000) }), args => tools.crew_extension_agent_message(args));
 // stdout belongs exclusively to MCP JSON-RPC; do not console.log here.
 await serveStdio(() => server);
