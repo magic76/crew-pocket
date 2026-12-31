@@ -192,14 +192,13 @@ async function run() {
       }
       clock += 16 * 60000;
       await dreaming.runDue();
-      assert.equal(summarizations, 1, 'one inference generates memory AND candidates');
-      assert.equal((await registry.list('new-teacher')).skills[0].status, 'candidate');
-      assert.equal((await registry.list('new-teacher')).skills[0].evidence.length, 0);
+      assert.equal(summarizations, 1, 'one inference generates memory');
+      assert.equal((await registry.list('new-teacher')).skills.length, 0, 'dreaming no longer auto-proposes Skill DNA candidates');
       assert.ok(stored.some(item => item.kind === 'experience'));
     } finally { dreaming.stop(); }
 
     const deleted = await registry.forgetRole('new-teacher');
-    assert.equal(deleted, 1);
+    assert.equal(deleted, 0);
     assert.equal((await registry.list('new-teacher')).skills.length, 0);
     assert.match(file('server.js'), /pathname === '\/api\/role-skills'/);
     assert.match(file('server.js'), /defaultSkillRegistry\.forgetRole\(roleId\)/);
