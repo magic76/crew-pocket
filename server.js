@@ -3317,7 +3317,7 @@ async function handleChatTurn(req, res, submittedBody = null) {
               .catch(error => console.warn('[Crew Messages] Queue drain failed:', error.message)));
           }
         } else if (event.type === 'turn_completed') {
-          extensionBridge.publishAgentActivity({ state: 'complete', message: event.response || streamedResponse || 'Agent 已完成' });
+          extensionBridge.publishAgentActivity({ state: event.status === 'failed' || event.error ? 'error' : 'complete', message: event.response || streamedResponse || event.error || 'Agent 已完成' });
           if (role?.id) {
             // A zero-model checkpoint is independent of the stream response.
             setImmediate(() => dreamingManager.recordTurn({
