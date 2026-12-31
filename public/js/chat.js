@@ -2308,18 +2308,65 @@ function renderHistoryMessages(messages, convId, renderVersion, options = {}) {
 const conversationTabsElement = document.getElementById('conversation-tabs');
 const conversationTabNewButton = document.getElementById('conversation-tab-new');
 const MAX_OPEN_CONVERSATION_TABS = 8;
+let initialConversationDraftRestored = false;
 
 function conversationTabsStorageKey(roleId = currentStreamRoleId()) {
   return `crew_open_conversation_tabs:${encodeURIComponent(String(roleId || 'role-general'))}`;
 }
 
+function conversationDraftsStorageKey(roleId = currentStreamRoleId()) {
+  return `crew_conversation_drafts:${encodeURIComponent(String(roleId || 'role-general'))}`;
+}
+
+function conversationDraftKey(provider, conversationId) {
+  return `${String(provider || '')}:${conversationId || '__new__'}`;
+}
+
+function readConversationDrafts(roleId = currentStreamRoleId()) {
+  try {
+    const value = JSON.parse(localStorage.getItem(conversationDraftsStorageKey(roleId)) || '{}');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch (_) { return {}; }
+}
+
+function saveCurrentConversationDraft() {
+  if (!promptInput) return;
+  const roleId = currentStreamRoleId();
+  const drafts = readConversationDrafts(roleId);
+  const key = conversationDraftKey(currentProvider, currentConversationId);
+  const text = String(promptInput.value || '');
+  if (!text && !uploadedImagePath) delete drafts[key];
+  else drafts[key] = { text, imagePath: uploadedImagePath || null, updatedAt: Date.now() };
+  localStorage.setItem(conversationDraftsStorageKey(roleId), JSON.stringify(drafts));
+}
+
+function restoreConversationDraft(provider, conversationId) {
+  if (!promptInput) return;
+  const draft = readConversationDrafts()[conversationDraftKey(provider, conversationId)];
+  promptInput.value = String(draft?.text || '');
+  promptInput.style.height = 'auto';
+  promptInput.dispatchEvent(new Event('input', { bubbles: true }));
+  if (draft?.imagePath && typeof window.attachExistingImagePath === 'function') {
+    const imageUrl = new URL(`/api/image?path=${encodeURIComponent(draft.imagePath)}`, window.location.origin).href;
+    window.attachExistingImagePath(draft.imagePath, imageUrl);
+  } else {
+    uploadedImagePath = null;
+    if (imagePreviewContainer) imagePreviewContainer.classList.add('hidden');
+  }
+  updateSendButtonMode?.();
+}
+
+promptInput?.addEventListener('input', saveCurrentConversationDraft);
+
 function readOpenConversationTabs(roleId = currentStreamRoleId()) {
   try {
     const parsed = JSON.parse(localStorage.getItem(conversationTabsStorageKey(roleId)) || '[]');
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(tab => tab && typeof tab.provider === 'string' &&
-      (tab.id === null || typeof tab.id === 'string'))
-      .slice(-MAX_OPEN_CONVERSATION_TABS);
+    const valid = parsed.filter(tab => tab && typeof tab.provider === 'string' &&
+      (tab.id === null || typeof tab.id === 'string'));
+    return valid.length > MAX_OPEN_CONVERSATION_TABS
+      ? [valid[0], ...valid.slice(-(MAX_OPEN_CONVERSATION_TABS - 1))]
+      : valid;
   } catch (_) { return []; }
 }
 
@@ -2335,7 +2382,10 @@ function saveOpenConversationTabs(tabs, roleId = currentStreamRoleId()) {
     unique.push({ provider: tab.provider, id: tab.id || null,
       title: String(tab.title || (tab.id ? '對話' : '新對話')).slice(0, 120) });
   }
-  localStorage.setItem(conversationTabsStorageKey(roleId), JSON.stringify(unique.slice(-MAX_OPEN_CONVERSATION_TABS)));
+  const bounded = unique.length > MAX_OPEN_CONVERSATION_TABS
+    ? [unique[0], ...unique.slice(-(MAX_OPEN_CONVERSATION_TABS - 1))]
+    : unique;
+  localStorage.setItem(conversationTabsStorageKey(roleId), JSON.stringify(bounded));
 }
 
 function rememberConversationTab(provider = currentProvider, id = currentConversationId, title = headerTitle?.textContent, replacePendingNew = false) {
@@ -2360,7 +2410,7 @@ function renderConversationTabs() {
   const visibleTabs = readOpenConversationTabs(roleId);
   conversationTabsElement.replaceChildren();
 
-  visibleTabs.forEach(tab => {
+  visibleTabs.forEach((tab, index) => {
     const key = `${tab.provider}:${tab.id || '__new__'}`;
     const wrapper = document.createElement('div');
     wrapper.className = 'conversation-tab-wrap';
@@ -2374,7 +2424,12 @@ function renderConversationTabs() {
     button.title = tab.title;
     const label = document.createElement('span');
     label.className = 'conversation-tab-label';
+    const kind = document.createElement('span');
+    kind.className = 'conversation-tab-kind';
+    kind.textContent = index === 0 ? '主' : '副';
+    kind.setAttribute('aria-hidden', 'true');
     label.textContent = tab.title || (tab.id ? '對話' : '新對話');
+    button.appendChild(kind);
     button.appendChild(label);
     const activeStream = getActiveRoleStreamForConversation(roleId, tab.provider, tab.id);
     if (activeStream && activeStream.provider === tab.provider &&
@@ -2398,10 +2453,14 @@ function renderConversationTabs() {
     conversationTabsElement.appendChild(wrapper);
   });
   if (conversationTabNewButton) {
-    const hasActiveStream = hasActiveRoleStream(roleId);
-    conversationTabNewButton.disabled = hasActiveStream;
-    conversationTabNewButton.title = hasActiveStream ? '目前對話回覆完成後再開副對話' : '開啟副對話';
-    conversationTabNewButton.setAttribute('aria-label', conversationTabNewButton.title);
+    conversationTabNewButton.disabled = false;
+    conversationTabNewButton.title = hasActiveRoleStream(roleId)
+      ? '先開副對話並保留草稿；目前回覆結束後即可送出' : '開啟副對話';
+    conversationTabNewButton.setAttribute('aria-label', '開啟副對話');
+  }
+  if (!initialConversationDraftRestored && promptInput && !promptInput.value && !uploadedImagePath) {
+    restoreConversationDraft(currentProvider, currentConversationId);
+    initialConversationDraftRestored = true;
   }
 }
 
@@ -2409,10 +2468,7 @@ async function activateConversationTab(tab, { skipRemember = false } = {}) {
   if (!tab) return false;
   if (!tab.id) return openNewConversationTab({ reuseCurrent: true, provider: tab.provider, skipRemember });
   if (tab.provider === currentProvider && tab.id === currentConversationId) return true;
-  if (promptInput?.value?.trim() || uploadedImagePath) {
-    window.showContextToast?.('先送出或清除輸入內容，再切換對話分頁。');
-    return false;
-  }
+  saveCurrentConversationDraft();
   if (!skipRemember) rememberConversationTab();
   const roleId = currentStreamRoleId();
   if (tab.provider !== currentProvider) {
@@ -2423,20 +2479,16 @@ async function activateConversationTab(tab, { skipRemember = false } = {}) {
     if (!changed) return false;
   }
   const opened = await window.openCrewConversation?.(tab.provider, tab.id, { expectedRoleId: roleId });
-  if (opened) renderConversationTabs();
+  if (opened) {
+    restoreConversationDraft(tab.provider, tab.id);
+    renderConversationTabs();
+  }
   return Boolean(opened);
 }
 
 async function openNewConversationTab({ reuseCurrent = false, provider = currentProvider, skipRemember = false } = {}) {
   const roleId = currentStreamRoleId();
-  if (hasActiveRoleStream(roleId)) {
-    window.showContextToast?.('目前對話回覆完成後，就能開啟副對話。');
-    return false;
-  }
-  if (promptInput?.value?.trim() || uploadedImagePath) {
-    window.showContextToast?.('先送出或清除輸入內容，再開啟副對話。');
-    return false;
-  }
+  saveCurrentConversationDraft();
   if (!skipRemember) rememberConversationTab();
   if (provider !== currentProvider) {
     const changed = await window.selectProvider?.(provider, {
@@ -2457,6 +2509,7 @@ async function openNewConversationTab({ reuseCurrent = false, provider = current
   }
   if (headerTitle) headerTitle.textContent = '新對話';
   if (typeof updateContextPill === 'function') updateContextPill(null);
+  restoreConversationDraft(provider, null);
   renderConversationTabs();
   promptInput?.focus();
   return true;
@@ -2474,10 +2527,7 @@ function closeConversationTab(tab) {
   const key = `${tab.provider}:${tab.id || '__new__'}`;
   const nextTabs = tabs.filter(item => `${item.provider}:${item.id || '__new__'}` !== key);
   if (tab.provider === currentProvider && (tab.id || null) === (currentConversationId || null)) {
-    if (promptInput?.value?.trim() || uploadedImagePath) {
-      window.showContextToast?.('先送出或清除輸入內容，再關閉目前分頁。');
-      return;
-    }
+    saveCurrentConversationDraft();
     const next = nextTabs.at(-1);
     if (!next && hasActiveRoleStream(roleId)) {
       window.showContextToast?.('其他對話仍在回覆，先保留目前分頁。');
@@ -3936,6 +3986,7 @@ window.clearAndResetCurrentConversation = clearAndResetCurrentConversation;
     if (cameraInput) cameraInput.value = '';
     if (typeof attachInput !== 'undefined' && attachInput) attachInput.value = '';
     if (imagePreviewContainer) imagePreviewContainer.classList.add('hidden');
+    saveCurrentConversationDraft();
   }
 
   const liveTools = [];
@@ -4769,6 +4820,13 @@ function handleSendClick(e) {
   // ⚡ /btw: Immediately launch concurrent sidecard without queueing or blocking!
   if (isBtwPrompt()) {
     sendBtwConcurrentSidecard();
+    return;
+  }
+
+  if (!currentConversationId && !getActiveRoleStream() && hasActiveRoleStream(currentStreamRoleId()) &&
+      (getPromptText() || uploadedImagePath)) {
+    saveCurrentConversationDraft();
+    window.showContextToast?.('草稿已保留；等其他對話回覆結束後再送出。');
     return;
   }
 
