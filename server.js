@@ -3261,7 +3261,7 @@ async function handleChatTurn(req, res, submittedBody = null) {
           const activityNow = Date.now();
           if (activityNow - lastExtensionActivityAt >= 1500) {
             lastExtensionActivityAt = activityNow;
-            extensionBridge.publishAgentActivity({ state: 'progress', message: streamedResponse.slice(-900) });
+            if (typeof extensionBridge !== 'undefined') extensionBridge.publishAgentActivity({ state: 'progress', message: streamedResponse.slice(-900) });
           }
           sendEvent('chunk', { delta: event.delta });
         } else if (event.type === 'reasoning_delta') {
@@ -3307,7 +3307,7 @@ async function handleChatTurn(req, res, submittedBody = null) {
             return;
           }
           broadcastCrewStatusEvent('turn-error', role?.id || null);
-          extensionBridge.publishAgentActivity({ state: 'error', message: event.message || 'Agent 遇到錯誤' });
+          if (typeof extensionBridge !== 'undefined') extensionBridge.publishAgentActivity({ state: 'error', message: event.message || 'Agent 遇到錯誤' });
           finish({ error: event.message, error_code: event.errorCode, response: event.response,
             failureAttribution: event.failureAttribution,
             status: event.status || 'failed', provider: providerId,
@@ -3317,7 +3317,7 @@ async function handleChatTurn(req, res, submittedBody = null) {
               .catch(error => console.warn('[Crew Messages] Queue drain failed:', error.message)));
           }
         } else if (event.type === 'turn_completed') {
-          extensionBridge.publishAgentActivity({ state: event.status === 'failed' || event.error ? 'error' : 'complete', message: event.response || streamedResponse || event.error || 'Agent 已完成' });
+          if (typeof extensionBridge !== 'undefined') extensionBridge.publishAgentActivity({ state: event.status === 'failed' || event.error ? 'error' : 'complete', message: event.response || streamedResponse || event.error || 'Agent 已完成' });
           if (role?.id) {
             // A zero-model checkpoint is independent of the stream response.
             setImmediate(() => dreamingManager.recordTurn({
