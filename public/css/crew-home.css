@@ -2,6 +2,79 @@
 body[data-primary-tab="crew"] > header { display: none !important; }
 /* Role selection is part of Crew management. Keep the assistant chat focused. */
 body[data-primary-tab="chat"] #workspace-selector-wrap { display: none !important; }
+body:not([data-primary-tab="chat"]) #conversation-tabs-bar { display: none; }
+.conversation-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 38px;
+  padding: 3px 8px;
+  overflow: hidden;
+  border-bottom: 1px solid rgba(51, 65, 85, 0.56);
+  background: rgba(2, 6, 23, 0.74);
+}
+.conversation-tabs {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 0.35rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.conversation-tabs::-webkit-scrollbar { display: none; }
+.conversation-tab-wrap { display: inline-flex; flex: 0 0 auto; align-items: center; }
+.conversation-tab {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 180px;
+  height: 30px;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 0 0 auto;
+  padding: 0 0.6rem;
+  border: 1px solid rgba(51, 65, 85, 0.7);
+  border-radius: 0.7rem;
+  background: rgba(15, 23, 42, 0.72);
+  color: #94a3b8;
+  font-size: 11px;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.conversation-tab[aria-selected="true"] {
+  border-color: rgba(45, 212, 191, 0.48);
+  background: rgba(13, 148, 136, 0.16);
+  color: #ccfbf1;
+}
+.conversation-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-tab-close {
+  display: grid;
+  width: 19px;
+  height: 19px;
+  flex: 0 0 auto;
+  place-items: center;
+  margin-left: -25px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1;
+}
+.conversation-tab-close:hover { background: rgba(148, 163, 184, 0.15); color: #e2e8f0; }
+.conversation-tab-new {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid rgba(45, 212, 191, 0.3);
+  border-radius: 0.7rem;
+  background: rgba(13, 148, 136, 0.12);
+  color: #5eead4;
+  font-size: 18px;
+  line-height: 1;
+}
+.conversation-tab-new:hover { background: rgba(13, 148, 136, 0.22); }
 body[data-primary-tab="crew"] #messages-container,
 body[data-primary-tab="crew"] #chat-composer-footer { display: none !important; }
 #drawer.crew-home-view {

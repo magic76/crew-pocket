@@ -1013,6 +1013,7 @@ async function prepareNewRoleRuntime(roleId = currentRoleId || DEFAULT_ROLE_ID) 
   crewStatusUpdatedAt = Date.now();
   updateWorkspaceUI();
   renderRoleNavigation();
+  window.renderConversationTabs?.();
   return data.runtime;
 }
 
@@ -2038,6 +2039,7 @@ async function selectRole(roleId, isCreatingNewChat = false, { startup = false }
       activateRoleIdentity(role);
       if (messagesContainer) messagesContainer.textContent = '';
       appendMessage('assistant', '今天想先做什麼？');
+      window.renderConversationTabs?.();
       return true;
     }
     if (isCreatingNewChat) await prepareNewRoleRuntime(role.id);
@@ -2062,6 +2064,7 @@ async function selectRole(roleId, isCreatingNewChat = false, { startup = false }
         appendMessage('assistant', '今天想先做什麼？');
       }
     }
+    window.renderConversationTabs?.();
     closeWorkspaceModal();
     showRoleNavigationView();
     if (typeof toggleDrawer === 'function') toggleDrawer(false);
@@ -2271,6 +2274,7 @@ window.selectProvider = async function(providerId, { preserveActiveStream = fals
     }
   }
   loadConversations();
+  window.renderConversationTabs?.();
   window.requestProviderPrewarm();
   return restored === true;
 };

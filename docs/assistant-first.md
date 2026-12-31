@@ -24,8 +24,8 @@
 ## 第四階段　同一助手開多條對話
 
 - 每條已建立的 conversation 以 Provider 與 conversation ID 保留執行鎖；同一條仍不可重複執行。新 conversation 尚無穩定 ID，建立期間仍依 Role 序列化。
-- 先讓不同既有對話能在不同分頁各自執行，並保留 Role 級忙碌訊號供佇列與排程使用。這是後端基礎，不代表聊天頁已經有副對話面板。
-- 接著加入主對話與副對話入口，將前端串流、停止、錯誤及畫面更新改以 conversation 為範圍；確認 side turn 不會覆寫主對話的恢復指標。
+- 聊天頁提供可保留的主／副對話分頁和新增、關閉、切換入口；分頁最多保留 8 條並按 Role 儲存。切換前有未送出的文字或圖片時會先保留在原對話，不直接丟棄。
+- 前端串流、停止、錯誤和生成中的畫面保留均以 Role、Provider、conversation 為範圍。既有對話可在同頁各自執行；新對話建立仍需等該 Role 目前回合結束。
 - 驗收同一 conversation 仍互斥、不同 conversation 可並行、新 conversation 建立仍互斥；再逐一驗證 Provider session 容量、compact、auto responder 與分頁重連。
 
 ## 第五階段　省掉手動轉述

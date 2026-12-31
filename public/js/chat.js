@@ -2305,6 +2305,201 @@ function renderHistoryMessages(messages, convId, renderVersion, options = {}) {
   });
 }
 
+const conversationTabsElement = document.getElementById('conversation-tabs');
+const conversationTabNewButton = document.getElementById('conversation-tab-new');
+const MAX_OPEN_CONVERSATION_TABS = 8;
+
+function conversationTabsStorageKey(roleId = currentStreamRoleId()) {
+  return `crew_open_conversation_tabs:${encodeURIComponent(String(roleId || 'role-general'))}`;
+}
+
+function readOpenConversationTabs(roleId = currentStreamRoleId()) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(conversationTabsStorageKey(roleId)) || '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(tab => tab && typeof tab.provider === 'string' &&
+      (tab.id === null || typeof tab.id === 'string'))
+      .slice(-MAX_OPEN_CONVERSATION_TABS);
+  } catch (_) { return []; }
+}
+
+function saveOpenConversationTabs(tabs, roleId = currentStreamRoleId()) {
+  const unique = [];
+  const seen = new Set();
+  for (const tab of tabs || []) {
+    if (!tab || typeof tab.provider !== 'string' ||
+        (tab.id !== null && typeof tab.id !== 'string')) continue;
+    const key = `${tab.provider}:${tab.id || '__new__'}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push({ provider: tab.provider, id: tab.id || null,
+      title: String(tab.title || (tab.id ? '對話' : '新對話')).slice(0, 120) });
+  }
+  localStorage.setItem(conversationTabsStorageKey(roleId), JSON.stringify(unique.slice(-MAX_OPEN_CONVERSATION_TABS)));
+}
+
+function rememberConversationTab(provider = currentProvider, id = currentConversationId, title = headerTitle?.textContent, replacePendingNew = false) {
+  const tabs = readOpenConversationTabs();
+  const key = `${provider}:${id || '__new__'}`;
+  let existing = tabs.findIndex(tab => `${tab.provider}:${tab.id || '__new__'}` === key);
+  if (existing < 0 && id && replacePendingNew) {
+    existing = tabs.findIndex(tab => tab.provider === provider && !tab.id);
+  }
+  const tab = { provider, id: id || null, title: String(title || (id ? '對話' : '新對話')).slice(0, 120) };
+  if (existing >= 0) tabs[existing] = tab;
+  else tabs.push(tab);
+  saveOpenConversationTabs(tabs);
+  return tab;
+}
+
+function renderConversationTabs() {
+  if (!conversationTabsElement) return;
+  const roleId = currentStreamRoleId();
+  const activeTab = rememberConversationTab(currentProvider, currentConversationId, headerTitle?.textContent);
+  const activeKey = `${activeTab.provider}:${activeTab.id || '__new__'}`;
+  const visibleTabs = readOpenConversationTabs(roleId);
+  conversationTabsElement.replaceChildren();
+
+  visibleTabs.forEach(tab => {
+    const key = `${tab.provider}:${tab.id || '__new__'}`;
+    const wrapper = document.createElement('div');
+    wrapper.className = 'conversation-tab-wrap';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'conversation-tab';
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-selected', String(key === activeKey));
+    button.dataset.provider = tab.provider;
+    button.dataset.conversationId = tab.id || '';
+    button.title = tab.title;
+    const label = document.createElement('span');
+    label.className = 'conversation-tab-label';
+    label.textContent = tab.title || (tab.id ? '對話' : '新對話');
+    button.appendChild(label);
+    const activeStream = getActiveRoleStreamForConversation(roleId, tab.provider, tab.id);
+    if (activeStream && activeStream.provider === tab.provider &&
+        (activeStream.conversationId || null) === (tab.id || null)) {
+      const activity = document.createElement('span');
+      activity.className = 'h-1.5 w-1.5 shrink-0 rounded-full bg-teal-300 animate-pulse';
+      activity.setAttribute('aria-label', '回覆中');
+      button.appendChild(activity);
+    }
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'conversation-tab-close';
+    close.setAttribute('aria-label', `關閉${tab.title || '對話'}分頁，不刪除紀錄`);
+    close.textContent = '×';
+    close.addEventListener('click', event => {
+      event.stopPropagation();
+      closeConversationTab(tab);
+    });
+    button.addEventListener('click', () => activateConversationTab(tab));
+    wrapper.append(button, close);
+    conversationTabsElement.appendChild(wrapper);
+  });
+  if (conversationTabNewButton) {
+    const hasActiveStream = hasActiveRoleStream(roleId);
+    conversationTabNewButton.disabled = hasActiveStream;
+    conversationTabNewButton.title = hasActiveStream ? '目前對話回覆完成後再開副對話' : '開啟副對話';
+    conversationTabNewButton.setAttribute('aria-label', conversationTabNewButton.title);
+  }
+}
+
+async function activateConversationTab(tab, { skipRemember = false } = {}) {
+  if (!tab) return false;
+  if (!tab.id) return openNewConversationTab({ reuseCurrent: true, provider: tab.provider, skipRemember });
+  if (tab.provider === currentProvider && tab.id === currentConversationId) return true;
+  if (promptInput?.value?.trim() || uploadedImagePath) {
+    window.showContextToast?.('先送出或清除輸入內容，再切換對話分頁。');
+    return false;
+  }
+  if (!skipRemember) rememberConversationTab();
+  const roleId = currentStreamRoleId();
+  if (tab.provider !== currentProvider) {
+    const changed = await window.selectProvider?.(tab.provider, {
+      preserveActiveStream: true, activateConversation: false, restoreConversation: false,
+      expectedRoleId: roleId, preserveRoleId: roleId
+    });
+    if (!changed) return false;
+  }
+  const opened = await window.openCrewConversation?.(tab.provider, tab.id, { expectedRoleId: roleId });
+  if (opened) renderConversationTabs();
+  return Boolean(opened);
+}
+
+async function openNewConversationTab({ reuseCurrent = false, provider = currentProvider, skipRemember = false } = {}) {
+  const roleId = currentStreamRoleId();
+  if (hasActiveRoleStream(roleId)) {
+    window.showContextToast?.('目前對話回覆完成後，就能開啟副對話。');
+    return false;
+  }
+  if (promptInput?.value?.trim() || uploadedImagePath) {
+    window.showContextToast?.('先送出或清除輸入內容，再開啟副對話。');
+    return false;
+  }
+  if (!skipRemember) rememberConversationTab();
+  if (provider !== currentProvider) {
+    const changed = await window.selectProvider?.(provider, {
+      preserveActiveStream: true, activateConversation: false, restoreConversation: false,
+      expectedRoleId: roleId, preserveRoleId: roleId
+    });
+    if (!changed) return false;
+  }
+  const tabs = readOpenConversationTabs(roleId);
+  const existing = tabs.find(tab => tab.provider === provider && !tab.id);
+  if (!existing || !reuseCurrent) tabs.push({ provider, id: null, title: '新對話' });
+  saveOpenConversationTabs(tabs, roleId);
+  currentConversationId = null;
+  localStorage.setItem(activeConversationStorageKey(), '__new__');
+  if (messagesContainer) {
+    messagesContainer.innerHTML = '';
+    appendMessage('assistant', '今天想先做什麼？');
+  }
+  if (headerTitle) headerTitle.textContent = '新對話';
+  if (typeof updateContextPill === 'function') updateContextPill(null);
+  renderConversationTabs();
+  promptInput?.focus();
+  return true;
+}
+
+function closeConversationTab(tab) {
+  const roleId = currentStreamRoleId();
+  const running = getActiveRoleStreamForConversation(roleId, tab.provider, tab.id);
+  if (running && running.provider === tab.provider &&
+      (running.conversationId || null) === (tab.id || null)) {
+    window.showContextToast?.('這條對話仍在回覆；完成後再關閉它的分頁。');
+    return;
+  }
+  const tabs = readOpenConversationTabs(roleId);
+  const key = `${tab.provider}:${tab.id || '__new__'}`;
+  const nextTabs = tabs.filter(item => `${item.provider}:${item.id || '__new__'}` !== key);
+  if (tab.provider === currentProvider && (tab.id || null) === (currentConversationId || null)) {
+    if (promptInput?.value?.trim() || uploadedImagePath) {
+      window.showContextToast?.('先送出或清除輸入內容，再關閉目前分頁。');
+      return;
+    }
+    const next = nextTabs.at(-1);
+    if (!next && hasActiveRoleStream(roleId)) {
+      window.showContextToast?.('其他對話仍在回覆，先保留目前分頁。');
+      return;
+    }
+    saveOpenConversationTabs(nextTabs, roleId);
+    if (next) {
+      activateConversationTab(next, { skipRemember: true }).then(() => {
+        saveOpenConversationTabs(nextTabs, roleId);
+        renderConversationTabs();
+      });
+    }
+    else openNewConversationTab({ reuseCurrent: true, skipRemember: true });
+    return;
+  }
+  saveOpenConversationTabs(nextTabs, roleId);
+  renderConversationTabs();
+}
+
+conversationTabNewButton?.addEventListener('click', () => openNewConversationTab());
+window.renderConversationTabs = renderConversationTabs;
+
 // Load History for a Conversation
 let roleActivationTask = Promise.resolve();
 async function loadConversationHistory(convId, { preserveComposer = false, preserveCrewHome = false, activate = false, expectedRoleId = null } = {}) {
@@ -2318,6 +2513,18 @@ async function loadConversationHistory(convId, { preserveComposer = false, prese
   const renderVersion = ++historyRenderVersion;
   const historyProvider = currentProvider;
   const previousConversationId = currentConversationId;
+  rememberConversationTab(historyProvider, previousConversationId, headerTitle?.textContent);
+  if (previousConversationId !== convId) {
+    const previousStream = getActiveRoleStreamForConversation(
+      currentStreamRoleId(), historyProvider, previousConversationId
+    );
+    if (previousStream && messagesContainer?.childNodes?.length) {
+      const key = conversationStreamKey(currentStreamRoleId(), historyProvider, previousConversationId);
+      const fragment = document.createDocumentFragment();
+      while (messagesContainer.firstChild) fragment.appendChild(messagesContainer.firstChild);
+      liveConversationViewCache.set(key, { fragment, title: headerTitle?.textContent || '對話' });
+    }
+  }
   const historyRequestedAt = Date.now();
   const isCurrentHistory = () => renderVersion === historyRenderVersion
     && currentConversationId === convId && currentProvider === historyProvider;
@@ -2439,7 +2646,18 @@ async function loadConversationHistory(convId, { preserveComposer = false, prese
 
     hideHistoryLoadOverlay(loadOverlay);
 
+    const activeStream = getActiveRoleStreamForConversation(currentStreamRoleId(), historyProvider, convId);
+    const liveViewKey = conversationStreamKey(currentStreamRoleId(), historyProvider, convId);
+    const cachedLiveView = liveConversationViewCache.get(liveViewKey);
+    if (activeStream && cachedLiveView) {
+      messagesContainer.replaceChildren(cachedLiveView.fragment);
+      if (headerTitle) headerTitle.textContent = cachedLiveView.title;
+      liveConversationViewCache.delete(liveViewKey);
+      scrollToBottom(true);
+    }
+
     void monitorBackgroundHistory({ convId, provider: historyProvider, isCurrentHistory, historyRequestedAt });
+    renderConversationTabs();
     return true;
 
   } catch (err) {
@@ -2844,6 +3062,7 @@ function isBtwPrompt(text = getPromptText()) {
 }
 
 const activeRoleStreamRegistry = new Map();
+const liveConversationViewCache = new Map();
 
 function currentStreamRoleId() {
   const roleId = typeof window.getCurrentRoleId === 'function'
@@ -2852,8 +3071,33 @@ function currentStreamRoleId() {
   return String(roleId || 'role-general').trim() || 'role-general';
 }
 
+function conversationStreamKey(roleId, provider = currentProvider, conversationId = currentConversationId) {
+  return JSON.stringify([String(roleId || 'role-general'), String(provider || ''), conversationId || '__new__']);
+}
+
+function getActiveRoleStreamForConversation(roleId, provider, conversationId) {
+  return activeRoleStreamRegistry.get(conversationStreamKey(roleId, provider, conversationId)) || null;
+}
+
+function rekeyLiveConversationView(roleId, provider, previousConversationId, nextConversationId) {
+  const previousKey = conversationStreamKey(roleId, provider, previousConversationId);
+  const cached = liveConversationViewCache.get(previousKey);
+  if (!cached) return;
+  liveConversationViewCache.delete(previousKey);
+  liveConversationViewCache.set(conversationStreamKey(roleId, provider, nextConversationId), cached);
+}
+
 function getActiveRoleStream(roleId = currentStreamRoleId()) {
-  return activeRoleStreamRegistry.get(String(roleId || 'role-general')) || null;
+  const key = String(roleId || 'role-general');
+  if (key === currentStreamRoleId()) {
+    return getActiveRoleStreamForConversation(key, currentProvider, currentConversationId);
+  }
+  return [...activeRoleStreamRegistry.values()].find(stream => stream.roleId === key) || null;
+}
+
+function hasActiveRoleStream(roleId = currentStreamRoleId()) {
+  const key = String(roleId || 'role-general');
+  return [...activeRoleStreamRegistry.values()].some(stream => stream.roleId === key);
 }
 
 function syncActiveRoleStreamingState() {
@@ -2884,7 +3128,8 @@ function syncActiveRoleStreamingState() {
 
 function registerActiveRoleStream(stream = {}) {
   const roleId = String(stream.roleId || currentStreamRoleId());
-  const previous = getActiveRoleStream(roleId) || {};
+  const key = conversationStreamKey(roleId, stream.provider, stream.conversationId);
+  const previous = activeRoleStreamRegistry.get(key) || {};
   const next = {
     ...previous,
     ...stream,
@@ -2892,41 +3137,55 @@ function registerActiveRoleStream(stream = {}) {
     controller: stream.controller === undefined ? (previous.controller || null) : stream.controller,
     source: stream.source || previous.source || 'local'
   };
-  activeRoleStreamRegistry.set(roleId, next);
+  activeRoleStreamRegistry.set(key, next);
   if (roleId === currentStreamRoleId()) syncActiveRoleStreamingState();
   return next;
 }
 
-function updateActiveRoleStream(roleId, patch = {}) {
-  const key = String(roleId || currentStreamRoleId());
-  const current = getActiveRoleStream(key);
+function updateActiveRoleStream(roleId, patch = {}, expectedController) {
+  const keyRoleId = String(roleId || currentStreamRoleId());
+  const entry = arguments.length >= 3
+    ? [...activeRoleStreamRegistry.entries()].find(([, stream]) =>
+      stream.roleId === keyRoleId && stream.controller === expectedController)
+    : [...activeRoleStreamRegistry.entries()].find(([, stream]) => stream === getActiveRoleStream(keyRoleId));
+  if (!entry) return null;
+  const [oldKey, current] = entry;
   if (!current) return null;
-  const next = { ...current, ...patch, roleId: key };
-  activeRoleStreamRegistry.set(key, next);
-  if (key === currentStreamRoleId()) syncActiveRoleStreamingState();
+  const next = { ...current, ...patch, roleId: keyRoleId };
+  const nextKey = conversationStreamKey(keyRoleId, next.provider, next.conversationId);
+  if (oldKey !== nextKey) activeRoleStreamRegistry.delete(oldKey);
+  activeRoleStreamRegistry.set(nextKey, next);
+  if (current.conversationId !== next.conversationId) {
+    rekeyLiveConversationView(keyRoleId, next.provider, current.conversationId, next.conversationId);
+  }
+  if (keyRoleId === currentStreamRoleId()) syncActiveRoleStreamingState();
   return next;
 }
 
 function clearActiveRoleStream(roleId = currentStreamRoleId(), expectedController) {
   const key = String(roleId || currentStreamRoleId());
-  const current = getActiveRoleStream(key);
+  const entry = arguments.length >= 2
+    ? [...activeRoleStreamRegistry.entries()].find(([, stream]) =>
+      stream.roleId === key && stream.controller === expectedController)
+    : [...activeRoleStreamRegistry.entries()].find(([streamKey, stream]) =>
+      streamKey === conversationStreamKey(key, stream.provider, stream.conversationId));
+  const current = entry?.[1] || null;
   if (!current) {
     if (key === currentStreamRoleId()) syncActiveRoleStreamingState();
     return false;
   }
-  if (arguments.length >= 2 && current.controller !== expectedController) return false;
-  activeRoleStreamRegistry.delete(key);
+  activeRoleStreamRegistry.delete(entry[0]);
   if (key === currentStreamRoleId()) syncActiveRoleStreamingState();
   return true;
 }
 
 function ensureExternalActiveRoleStream({ roleId = currentStreamRoleId(), provider = currentProvider, conversationId = currentConversationId } = {}) {
-  const existing = getActiveRoleStream(roleId);
+  const existing = getActiveRoleStreamForConversation(roleId, provider, conversationId);
   if (existing) {
     return updateActiveRoleStream(roleId, {
       provider: provider || existing.provider,
       conversationId: conversationId || existing.conversationId
-    });
+    }, existing.controller);
   }
   return registerActiveRoleStream({
     roleId,
@@ -3655,6 +3914,7 @@ window.clearAndResetCurrentConversation = clearAndResetCurrentConversation;
     source: 'local',
     startedAt: Date.now()
   });
+  renderConversationTabs();
 
   let streamConversationId = activeStreamConvId;
   const isNewConversation = !activeStreamConvId;
@@ -3953,6 +4213,8 @@ window.clearAndResetCurrentConversation = clearAndResetCurrentConversation;
     if (targetDoneConvId && isStreamVisible()) {
       currentConversationId = targetDoneConvId;
       localStorage.setItem(activeConversationStorageKey(), currentConversationId);
+      rememberConversationTab(streamProvider, targetDoneConvId, headerTitle?.textContent || '對話');
+      renderConversationTabs();
     }
     if (doneData?.error) {
       if (typeof isAuthErrorMessage === 'function' && isAuthErrorMessage(doneData.error) && typeof renderAuthRecoveryCard === 'function') {
@@ -4188,11 +4450,15 @@ window.clearAndResetCurrentConversation = clearAndResetCurrentConversation;
             turn.result?.request_id !== streamRequestId) return;
         if (turn.conversation_id) {
           streamConversationId = turn.conversation_id;
-          updateActiveRoleStream(streamRoleId, { conversationId: streamConversationId });
+          updateActiveRoleStream(streamRoleId, { conversationId: streamConversationId }, streamAbortController);
+          rememberConversationTab(streamProvider, streamConversationId,
+            activeStreamConvId ? (headerTitle?.textContent || '對話') : (text.slice(0, 32) || '新對話'), !activeStreamConvId);
+          renderConversationTabs();
           if (assistantMsgDiv.isConnected && currentStreamRoleId() === streamRoleId &&
               currentProvider === streamProvider && currentConversationId === activeStreamConvId) {
             currentConversationId = streamConversationId;
             localStorage.setItem(activeConversationStorageKey(), currentConversationId);
+            syncActiveRoleStreamingState();
           }
         }
         if (queuedDelivery && !deliveryAccepted && turn.accepted) acceptQueuedDelivery();
@@ -4292,13 +4558,17 @@ window.clearAndResetCurrentConversation = clearAndResetCurrentConversation;
               if (typeof data.model === 'string') clientTiming.model = data.model;
               if (typeof data.execution_mode === 'string') clientTiming.execution_mode = data.execution_mode.toUpperCase();
               streamConversationId = data.conversation_id;
-              updateActiveRoleStream(streamRoleId, { conversationId: data.conversation_id });
+              updateActiveRoleStream(streamRoleId, { conversationId: data.conversation_id }, streamAbortController);
+              rememberConversationTab(streamProvider, streamConversationId,
+                activeStreamConvId ? (headerTitle?.textContent || '對話') : (text.slice(0, 32) || '新對話'), !activeStreamConvId);
+              renderConversationTabs();
               if (queuedDelivery) acceptQueuedDelivery();
               // 🛡️ Only update global currentConversationId if user hasn't switched to another conversation
               if (assistantMsgDiv.isConnected && currentStreamRoleId() === streamRoleId && currentProvider === streamProvider
                 && currentConversationId === activeStreamConvId) {
                 currentConversationId = data.conversation_id;
                 localStorage.setItem(activeConversationStorageKey(), currentConversationId);
+                syncActiveRoleStreamingState();
                 if (data.role_id && typeof window.setConversationRoleDirect === 'function') {
                   window.setConversationRoleDirect(data.role_id, data.project_id, currentWorkspace);
                 }
@@ -4463,6 +4733,8 @@ window.clearAndResetCurrentConversation = clearAndResetCurrentConversation;
     clearInterval(liveTimerInterval);
     reconcileSilentStream = null;
     clearActiveRoleStream(streamRoleId, streamAbortController);
+    liveConversationViewCache.delete(conversationStreamKey(streamRoleId, streamProvider, streamConversationId));
+    renderConversationTabs();
     if (queuedDelivery && !deliveryAccepted) {
       queuedUserBubble?.remove();
       queuedAssistantBubble?.remove();
