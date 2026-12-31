@@ -926,7 +926,12 @@ function initAppAndListeners() {
       applyAvailableModelDefaults();
       // Use the same owner-checked restore as a manual selection. A slow model
       // catalog must not override a resumed conversation or delay first input.
-      modelsReady.then(data => { if (data?.efforts) availableEfforts = data.efforts; });
+      modelsReady.then(data => {
+        if (data?.efforts) availableEfforts = data.efforts;
+        // The roster is still hidden while loading. Adopt the fetched default
+        // for a fresh assistant, while preserving any restored thread settings.
+        if (!currentConversationId && !isStreaming) applyAvailableModelDefaults();
+      });
       if (!roleMeta(DEFAULT_ROLE_ID)) throw new Error('找不到 Pocket 助手');
       if (primaryTab !== 'chat') return false;
       if (!await selectRole(DEFAULT_ROLE_ID, false, { startup: true })) {

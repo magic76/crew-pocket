@@ -29,6 +29,7 @@ assert.ok(css.includes('padding-bottom: max(24px, env(safe-area-inset-bottom'));
 assert.ok(premium.includes('--crew-primary-nav-height: 0px'));
 assert.ok(!premium.includes('.primary-tab'), 'remove dead tab styles');
 assert.ok(app.includes('selectRole(DEFAULT_ROLE_ID, false, { startup: true })') &&
+  app.includes('if (!currentConversationId && !isStreaming) applyAvailableModelDefaults()') &&
   ui.includes('expectedRoleId: role.id') && ui.includes('runtime?.conversationId'),
   'assistant entry must reuse the owner-checked Role restore');
 assert.ok(chat.includes('if (!preserveCrewHome) toggleDrawer(false)'),
