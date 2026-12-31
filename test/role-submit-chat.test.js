@@ -9,7 +9,10 @@ const { normalizeResultStatus } = require('../lib/turn-result');
 const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
 const identity = source.slice(source.indexOf('function requestedRoleId'), source.indexOf('async function handleConversationSettings'));
 const handler = source.slice(source.indexOf('const activeChatRoles = new Set()'), source.indexOf('// 🛑 Abort Active Generation'));
-const settings = new Map([['target-thread', { roleId: 'target', model: 'target-model', effort: 'high', workspace: '/target' }]]);
+const settings = new Map([
+  ['target-thread', { roleId: 'target', model: 'target-model', effort: 'high', workspace: '/target' }],
+  ['side-thread', { roleId: 'target', model: 'target-model', effort: 'high', workspace: '/target' }]
+]);
 const roles = new Map([['target', { id: 'target', projectId: 'target-project' }]]);
 const contextReads = []; const memoryReads = []; const providerCalls = []; const persisted = [];
 let releaseTurn = null;
@@ -41,7 +44,7 @@ const sandbox = {
   setImmediate, setTimeout, clearTimeout, setInterval, clearInterval,
   getProvider: () => ({ startTurn: async args => {
     providerCalls.push(args);
-    if (releaseTurn) await new Promise(resolve => { releaseTurn.resolve = resolve; });
+    if (releaseTurn) await releaseTurn.promise;
     const id = args.conversationId || 'target-new-thread';
     args.onEvent({ type: 'session_started', conversationId: id });
     args.onEvent({ type: 'text_delta', delta: 'answer' });
@@ -73,12 +76,17 @@ vm.runInContext(identity + '\n' + handler + '\nthis.chatHandler = handleChat;', 
   assert.equal(rejected.statusCode, 200); assert.equal(rejected.status, 'failed'); assert.match(rejected.error, /另一個 Role/);
   assert.equal(providerCalls.length, before, 'cross-Role thread cannot reach provider');
 
-  releaseTurn = {};
-  const first = runChatInBackground(sandbox.chatHandler, { ...body, conversation_id: null });
-  // Hold first new-thread turn while the second attempts to enter the same Role.
-  while (!releaseTurn.resolve) await new Promise(resolve => setImmediate(resolve));
-  const race = await runChatInBackground(sandbox.chatHandler, { ...body, conversation_id: null });
+  let release;
+  releaseTurn = { promise: new Promise(resolve => { release = resolve; }) };
+  const first = runChatInBackground(sandbox.chatHandler, { ...body, conversation_id: 'target-thread' });
+  // Hold a turn while proving a different conversation under the same Role can start.
+  while (providerCalls.at(-1)?.conversationId !== 'target-thread') await new Promise(resolve => setImmediate(resolve));
+  const side = runChatInBackground(sandbox.chatHandler, { ...body, conversation_id: 'side-thread' });
+  while (providerCalls.at(-1)?.conversationId !== 'side-thread') await new Promise(resolve => setImmediate(resolve));
+  const race = await runChatInBackground(sandbox.chatHandler, { ...body, conversation_id: 'target-thread' });
   assert.equal(race.code, 'CONVERSATION_BUSY');
-  const release = releaseTurn.resolve; releaseTurn = null; release(); await first;
-  console.log('role-submit-chat: real handler context/workspace isolation, new-thread persistence and Role race passed');
+  const newThreadRace = await runChatInBackground(sandbox.chatHandler, { ...body, conversation_id: null });
+  assert.equal(newThreadRace.code, 'CONVERSATION_BUSY', 'new thread creation stays serialized while Role has active turns');
+  releaseTurn = null; release(); await Promise.all([first, side]);
+  console.log('role-submit-chat: context/workspace isolation, new-thread persistence and conversation-scoped concurrency passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });
