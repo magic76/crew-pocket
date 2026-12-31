@@ -4328,7 +4328,9 @@ window.clearAndResetCurrentConversation = clearAndResetCurrentConversation;
 
     // 🏷️ Set a local title for new conversations without another AI request.
     if (isNewConversation && targetDoneConvId && text) {
-      applyInitialConversationTitle(targetDoneConvId, text, { updateHeader: isStreamVisible() });
+      applyInitialConversationTitle(targetDoneConvId, text, {
+        updateHeader: isStreamVisible(), provider: streamProvider
+      });
     }
     persistClientTiming(doneData, finalizeStartedAt);
   }
@@ -4810,7 +4812,8 @@ function handleSendClick(e) {
     }
 
     // 🛑 No input text -> Stop / Interrupt active generation
-    if (Date.now() - streamingStartedAt > 500) {
+    const activeStream = getActiveRoleStream();
+    if (Date.now() - Number(activeStream?.startedAt || streamingStartedAt) > 500) {
       if (navigator.vibrate) navigator.vibrate([40, 40, 40]);
       stopGeneration();
     }
@@ -4823,9 +4826,11 @@ function handleSendClick(e) {
 }
 
 // 🏷️ Persist a deterministic initial title; never spend another AI turn on it.
-function applyInitialConversationTitle(convId, userMessage, { updateHeader = true } = {}) {
+function applyInitialConversationTitle(convId, userMessage, { updateHeader = true, provider = currentProvider } = {}) {
   const title = shortenConversationTitle(userMessage, 22) || '新對話';
   if (updateHeader && headerTitle) headerTitle.textContent = title;
+  rememberConversationTab(provider, convId, title);
+  renderConversationTabs();
   renameConversationSilently(convId, title).catch((error) => {
     console.warn('[Conversation Title] Failed to persist:', error.message);
   });

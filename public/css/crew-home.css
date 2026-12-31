@@ -32,7 +32,7 @@ body:not([data-primary-tab="chat"]) #conversation-tabs-bar { display: none; }
   align-items: center;
   gap: 0.45rem;
   flex: 0 0 auto;
-  padding: 0 0.6rem;
+  padding: 0 1.7rem 0 0.6rem;
   border: 1px solid rgba(51, 65, 85, 0.7);
   border-radius: 0.7rem;
   background: rgba(15, 23, 42, 0.72);
@@ -75,6 +75,7 @@ body:not([data-primary-tab="chat"]) #conversation-tabs-bar { display: none; }
   line-height: 1;
 }
 .conversation-tab-new:hover { background: rgba(13, 148, 136, 0.22); }
+.conversation-tab-new:disabled { cursor: not-allowed; opacity: 0.45; }
 body[data-primary-tab="crew"] #messages-container,
 body[data-primary-tab="crew"] #chat-composer-footer { display: none !important; }
 #drawer.crew-home-view {
