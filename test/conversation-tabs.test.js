@@ -10,10 +10,17 @@ const chat = fs.readFileSync(path.join(root, 'public', 'js', 'chat.js'), 'utf8')
 
 assert.match(html, /id="conversation-tabs-bar"[^>]*aria-label="Pocket 對話分頁"/);
 assert.match(html, /id="conversation-tab-new"[^>]*aria-label="開啟副對話"/);
+assert.match(html, /id="conversation-tab-history"[^>]*aria-label="開啟工作紀錄"/);
+assert.match(html, /同一助手 · 分頁脈絡分開/);
 assert.match(css, /body:not\(\[data-primary-tab="chat"\]\) #conversation-tabs-bar \{ display: none; \}/);
 assert.match(chat, /const MAX_OPEN_CONVERSATION_TABS = 8/);
 assert.match(chat, /crew_open_conversation_tabs:/, 'tabs persist separately for each Role');
 assert.match(chat, /crew_conversation_drafts:/, 'drafts persist separately for each Role');
+assert.match(chat, /crew_conversation_unread:/, 'unread replies persist separately for each Role');
+assert.match(chat, /setConversationUnread\(streamProvider, streamConversationId, true, streamRoleId\)/,
+  'completed replies in another conversation are marked unread');
+assert.match(chat, /window\.showRoleHistoryView\?\.\(roleId\)/,
+  'the history view can recover conversations outside the visible tab limit');
 assert.match(chat, /kind\.textContent = index === 0 \? '主' : '副'/, 'the first tab is labeled main and later tabs side conversations');
 assert.match(chat, /restoreConversationDraft\(currentProvider, currentConversationId\)/,
   'the active conversation draft is restored on startup');
