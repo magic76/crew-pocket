@@ -3280,6 +3280,7 @@ const queuedMessageDelivery = window.createQueuedMessageDelivery({
 });
 
 function flushQueuedBtwMessage() {
+  if (document.getElementById('chat-composer-footer')?.inert) return;
   queuedMessageDelivery.kick(currentStreamRoleId());
 }
 function clearQueuedBtwMessages() {

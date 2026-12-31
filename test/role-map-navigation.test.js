@@ -106,3 +106,30 @@ test('AGY session ID is resolved before a Role turn starts', async () => {
   session.emitter.emit('event', { event: 'init', conversation_id: session.conversationId });
   assert.equal(await result, 'agy-native-1');
 });
+
+test('assistant startup ignores unassigned, deleted and other Role history', async () => {
+  const h = roleHarness();
+  h.scope.window.getCachedConversations = () => [
+    { roleId: 'role-b', roleAssignment: 'unassigned', id: 'legacy' },
+    { roleId: 'role-a', roleAssignment: 'assigned', id: 'other' },
+    { roleId: 'role-b', roleAssignment: 'assigned', roleDeletedAt: 1, id: 'deleted' },
+    { roleId: 'role-b', roleAssignment: 'assigned', provider: 'codex', id: 'owned' }
+  ];
+  assert.equal(await h.select('role-b', false, { startup: true }), true);
+  assert.deepEqual(h.calls, [['open', 'codex', 'owned']]);
+});
+
+test('empty assistant startup preserves pending work and uses its own workspace', async () => {
+  for (const runtime of [null, { providerId: 'codex', pendingNew: true, workspace: '/pending' }]) {
+    const h = roleHarness({ runtime });
+    h.scope.currentWorkspace = '/other-project';
+    h.scope.availableWorkspaces = [{ id: 'home', path: '/home' }];
+    h.scope.window.getCachedConversations = () => [];
+    h.scope.clearQueuedBtwMessages = () => assert.fail('startup must preserve queues');
+    h.scope.prepareNewRoleRuntime = () => assert.fail('startup must not create new work');
+    assert.equal(await h.select('role-b', false, { startup: true }), true);
+    assert.equal(h.scope.currentWorkspace, runtime?.workspace || '/home');
+    assert.equal(h.scope.currentConversationId, null);
+    assert.equal(h.storage.size, 0);
+  }
+});

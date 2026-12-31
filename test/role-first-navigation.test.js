@@ -18,7 +18,7 @@ for (const id of ['crew-open-settings-btn','crew-settings-back-btn','crew-back-h
   'crew-main-layout','chat-composer-footer','tools-menu-dropdown']) {
   assert.ok(html.includes('id="' + id + '"'), id + ' must remain reachable');
 }
-assert.ok(html.includes('<body data-primary-tab="crew"'));
+assert.ok(html.includes('<body data-primary-tab="chat"'));
 assert.ok(html.includes('id="tools-menu-dropdown" class="crew-settings-view'));
 assert.ok(html.indexOf('id="tools-menu-dropdown"') < html.indexOf('id="crew-main-layout"'),
   'settings must occupy the body flex region independently');
@@ -28,9 +28,9 @@ assert.ok(css.includes('body[data-primary-tab="settings"] #chat-composer-footer'
 assert.ok(css.includes('padding-bottom: max(24px, env(safe-area-inset-bottom'));
 assert.ok(premium.includes('--crew-primary-nav-height: 0px'));
 assert.ok(!premium.includes('.primary-tab'), 'remove dead tab styles');
-assert.ok(app.includes('preserveCrewHome: true, expectedRoleId: savedRoleId') &&
-  app.includes('roleRuntime.conversationId'),
-  'app restores the saved Role conversation without navigating out of Crew Home');
+assert.ok(app.includes('selectRole(DEFAULT_ROLE_ID, false, { startup: true })') &&
+  ui.includes('expectedRoleId: role.id') && ui.includes('runtime?.conversationId'),
+  'assistant entry must reuse the owner-checked Role restore');
 assert.ok(chat.includes('if (!preserveCrewHome) toggleDrawer(false)'),
   'normal Role selection still enters chat');
 assert.ok(ui.includes("window.CrewNavigation?.openOverlay('role-detail')"));
@@ -39,7 +39,7 @@ assert.ok(android.includes('if (webView.canGoBack()) webView.goBack()'),
   'Android Back should use the same in-WebView history without updating APK');
 
 // Execute the real page router within a small WebView-like navigation harness.
-const start = app.indexOf('  // Role-first navigation.');
+const start = app.indexOf('  // Assistant navigation.');
 const end = app.indexOf('  // 📦 Browser Extension Export listeners', start);
 assert.ok(start >= 0 && end > start, 'must locate real router implementation');
 const makeElement = () => {
@@ -82,9 +82,14 @@ vm.runInNewContext(app.slice(start,end),{
  setSettingsViewOpen(open){settingsVisible=open;},
  loadWorkspaces:async()=>[], loadCrewStatus:async()=>[], loadConversations:async()=>[]
 },{filename:'app-role-first-router.js'});
+assert.equal(document.body.dataset.primaryTab,'chat');
+assert.equal(history.state.crewPage,'chat');
+assert.equal(drawer.classList.contains('hidden'),true,'No roster on startup');
+assert.equal(elements['chat-composer-footer'].classList.contains('hidden'),false);
+assert.equal(crewRenders,0);
+elements['crew-back-home-btn'].listeners.click();
 assert.equal(document.body.dataset.primaryTab,'crew');
 assert.equal(history.state.crewPage,'crew');
-assert.equal(drawer.classList.contains('hidden'),false,'Dashboard is the default Crew view');
 assert.equal(drawer.classList.contains('hidden'),false);
 assert.equal(elements['chat-composer-footer'].classList.contains('hidden'),true);
 assert.equal(settingsVisible,false);

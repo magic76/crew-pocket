@@ -96,7 +96,7 @@ function initAppAndListeners() {
     }, 220);
   }
 
-  // Crew Home is the primary landing page. No overlay/drawer close gesture.
+  // Crew management remains accessible from the chat header.
   const drawerNewWorkBtn = document.getElementById('drawer-new-work-btn');
   const openWorkHistoryBtn = document.getElementById('open-work-history-btn');
   const backToRoleNavBtn = document.getElementById('back-to-role-nav-btn');
@@ -149,7 +149,7 @@ function initAppAndListeners() {
     });
   }
 
-  // Role-first navigation. Android WebView's native Back uses browser history.
+  // Assistant navigation. Android WebView's native Back uses browser history.
   const chatComposerFooter = document.getElementById('chat-composer-footer');
   const crewBackHomeBtn = document.getElementById('crew-back-home-btn');
   const crewOpenSettingsBtn = document.getElementById('crew-open-settings-btn');
@@ -254,11 +254,13 @@ function initAppAndListeners() {
   crewOpenSettingsBtn?.addEventListener('click', () => setPrimaryTab('settings'));
   crewSettingsBackBtn?.addEventListener('click', () => window.CrewNavigation.back());
 
-  // Always start on the dashboard while the active Role and Conversation restore.
+  // Keep the dashboard one Back away without rendering it or scanning every
+  // provider's history on startup. Reloading chat must not stack another entry.
+  const resumeChatPage = window.history.state?.crewPage === 'chat';
   window.history.replaceState({
-    ...(window.history.state || {}), crewPage: 'crew', crewOverlay: null
+    ...(window.history.state || {}), crewPage: resumeChatPage ? 'chat' : 'crew', crewOverlay: null
   }, '');
-  setPrimaryTab('crew', { hapticFeedback: false, recordHistory: false });
+  setPrimaryTab('chat', { hapticFeedback: false, recordHistory: !resumeChatPage });
   window.addEventListener('resize', updatePrimaryChromeMetrics);
   window.setTimeout(updatePrimaryChromeMetrics, 0);
 
@@ -642,10 +644,7 @@ function initAppAndListeners() {
       if (imagePreviewContainer) imagePreviewContainer.classList.add('hidden');
       if (headerTitle) headerTitle.textContent = '新工作';
       if (messagesContainer) messagesContainer.innerHTML = '';
-      const activeRoleName = typeof roleMeta === 'function' ? roleMeta()?.name : '';
-      appendMessage('assistant', activeRoleName
-        ? `🧠 ${activeRoleName} 已開啟新的工作 Context。長期 Role Memory 會繼續保留。`
-        : '已開啟新的工作 Context。直接交代要做的事即可。');
+      appendMessage('assistant', '今天想先做什麼？');
       window.renderRoleNavigation?.();
       toggleDrawer(false);
 
@@ -897,16 +896,18 @@ function initAppAndListeners() {
   }
 
   // Initialize providers and models, then restore the active conversation.
-  (async function initProviderState() {
+  const chatHeader = document.getElementById('crew-chat-main-header');
+  window.pocketStartup = (async function initProviderState() {
+    chatComposerFooter.inert = chatHeader.inert = true;
     try {
       // Provider discovery and model discovery are independent. Start both
       // immediately, but let the conversation restore proceed without waiting
       // for a slow optional `agy models` lookup.
-      const providerReady = loadProviderCatalog();
+      const providerReady = Promise.all([loadProviderCatalog(), loadWorkspaces()]);
       const modelsReady = loadModelsCatalog();
       await providerReady;
 
-      const applyAvailableModelDefaults = (modelsData = null) => {
+      const applyAvailableModelDefaults = () => {
         const providerModels = availableModels.filter(model => (model.provider || 'antigravity') === currentProvider);
         const storedModel = localStorage.getItem(providerStorageKey('current_model'))
           || (currentProvider === 'antigravity' ? localStorage.getItem('agy_current_model') : null);
@@ -915,7 +916,6 @@ function initAppAndListeners() {
         const supported = selectedModel?.supportedReasoningEfforts || ['low', 'medium', 'high'];
         currentEffort = localStorage.getItem(providerStorageKey('current_effort')) || selectedModel?.defaultReasoningEffort || 'low';
         if (!supported.includes(currentEffort)) currentEffort = selectedModel?.defaultReasoningEffort || supported[0] || 'low';
-        if (modelsData?.efforts) availableEfforts = modelsData.efforts;
         updateModelUI();
         updateEffortUI();
       };
@@ -924,78 +924,25 @@ function initAppAndListeners() {
       // still pending. A restored conversation can immediately override this
       // with its persisted provider/model settings.
       applyAvailableModelDefaults();
-      updateWorkspaceUI();
-      await loadWorkspaces().catch(error => console.warn('[Role Restore] Roles unavailable:', error));
-      const savedRoleId = localStorage.getItem('crew_current_role') || window.getCurrentRoleId?.();
-      const savedConvId = localStorage.getItem(activeConversationStorageKey());
-      let pendingNewRoleRuntime = null;
-      const restorePromise = (async () => {
-        let roleRuntime = null;
-        try {
-          const response = await fetch('/api/crew-status', { cache: 'no-store' });
-          if (!response.ok) throw new Error('HTTP ' + response.status);
-          const status = await response.json();
-          roleRuntime = status.roles?.find(role => role.roleId === savedRoleId)?.runtime || null;
-        } catch (error) {
-          console.warn('[Role Restore] Runtime pointer unavailable, checking provider history:', error);
-        }
-
-        // Role Runtime is canonical. A provider-wide active_conv_id might
-        // point at another Role, so never blindly open the provider's first work.
-        if (roleRuntime?.pendingNew && !roleRuntime.conversationId) {
-          pendingNewRoleRuntime = roleRuntime;
-          if (roleRuntime.providerId && roleRuntime.providerId !== currentProvider) {
-            const switched = await window.selectProvider(roleRuntime.providerId, {
-              preserveActiveStream: true, activateConversation: false, restoreConversation: false,
-              expectedRoleId: savedRoleId, preserveRoleId: savedRoleId
-            });
-            if (!switched) throw new Error('無法恢復此 Role 的 Provider 設定');
-          }
-          currentConversationId = null;
-          localStorage.setItem(activeConversationStorageKey(), '__new__');
-          if (headerTitle) headerTitle.textContent = '新工作';
-          return;
-        }
-        if (roleRuntime?.conversationId && roleRuntime?.providerId) {
-          const restored = await window.openCrewConversation(roleRuntime.providerId,
-            roleRuntime.conversationId, { expectedRoleId: savedRoleId });
-          if (restored) return;
-          // Do not fall through to an unrelated provider conversation.
-          throw new Error('目前 Role 的工作尚未恢復；可從全部工作紀錄搜尋。');
-        }
-        if (savedConvId === '__new__') {
-          currentConversationId = null;
-          if (headerTitle) headerTitle.textContent = '新工作';
-          await loadConversations().catch(() => {});
-          return;
-        }
-        const res = await fetch('/api/conversations?' + providerQuery());
-        if (!res.ok) throw new Error('歷史 API 回應 ' + res.status);
-        const data = await res.json();
-        const owned = (data.conversations || []).filter(c => c.roleId === savedRoleId);
-        const target = owned.find(c => savedConvId && c.id === savedConvId) || owned[0];
-        if (target) {
-          const restored = await loadConversationHistory(target.id, {
-            preserveCrewHome: true, expectedRoleId: savedRoleId
-          });
-          if (!restored) throw new Error('無法載入目前 Role 的歷史工作');
-        } else {
-          currentConversationId = null;
-          if (headerTitle) headerTitle.textContent = '新工作';
-        }
-      })();
-      const modelsData = await modelsReady;
-      applyAvailableModelDefaults(modelsData);
-      await restorePromise;
-      if (pendingNewRoleRuntime) {
-        window.applyPendingRoleRuntimeSettings?.(pendingNewRoleRuntime, savedRoleId);
+      // Use the same owner-checked restore as a manual selection. A slow model
+      // catalog must not override a resumed conversation or delay first input.
+      modelsReady.then(data => { if (data?.efforts) availableEfforts = data.efforts; });
+      if (!roleMeta(DEFAULT_ROLE_ID)) throw new Error('找不到 Pocket 助手');
+      if (primaryTab !== 'chat') return false;
+      if (!await selectRole(DEFAULT_ROLE_ID, false, { startup: true })) {
+        throw new Error('無法接續助手對話');
       }
+      return true;
     } catch (e) {
       console.error('Init load error:', e);
-      updateModelUI();
-      updateEffortUI();
+      window.showContextToast?.('無法接續對話，請從小隊重新開啟。');
+      if (primaryTab === 'chat') window.CrewNavigation.back();
+      return false;
+    } finally {
+      chatComposerFooter.inert = chatHeader.inert = false;
     }
   })();
+  window.pocketStartup.then(ready => { if (ready) flushQueuedBtwMessage(); });
 
   // 🌐 Unified real-time intake from Browser Extension and other external clients.
   const handledInboundIds = new Set();
@@ -1018,6 +965,10 @@ function initAppAndListeners() {
 
   const enqueueInboundForChat = async (msg) => {
     if (!msg || !msg.text || !rememberInboundId(msg.id)) return;
+    if (chatComposerFooter.inert && !await window.pocketStartup) {
+      window.showContextToast?.('無法接續對話，請從小隊重新開啟。');
+      return;
+    }
     const payload = {
       text: formatInboundPrompt(msg),
       imagePath: msg.image_path || null,

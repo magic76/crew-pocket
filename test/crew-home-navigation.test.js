@@ -10,7 +10,7 @@ const ui = read('public/js/ui.js');
 const css = read('public/css/crew-home.css');
 const graph = read('public/js/mission-graph.js');
 
-assert.ok(html.includes('<body data-primary-tab="crew"'), 'Crew Home is the first view');
+assert.ok(html.includes('<body data-primary-tab="chat"'), 'Assistant chat is the first view');
 assert.ok(html.includes('id="drawer" class="crew-home-view hidden'), 'compatibility anchor is a primary view, not an aside');
 assert.equal(html.includes('<aside id="drawer"'), false, 'no sidebar as primary view');
 assert.equal(html.includes('id="drawer-overlay"'), false, 'no modal-like overlay');
@@ -27,8 +27,8 @@ assert.ok(html.includes('id="crew-attention-panel"'));
 assert.ok(html.includes('id="crew-open-settings-btn"'));
 assert.ok(html.includes('id="crew-settings-back-btn"'));
 assert.equal(html.includes('id="primary-bottom-nav"'), false);
-assert.ok(app.includes("setPrimaryTab('crew', { hapticFeedback: false, recordHistory: false })"),
-  'startup must select Crew section without requiring a Role Conversation');
+assert.ok(app.includes("setPrimaryTab('chat', { hapticFeedback: false, recordHistory: !resumeChatPage })"),
+  'startup must enter chat without requiring a Role selection');
 assert.equal(app.includes('CrewWorldHost'), false,
   'Dashboard must not try to mount the retired map or move the Chat DOM');
 assert.ok(html.includes('CREW DASHBOARD'), 'Crew home remains the dashboard');
