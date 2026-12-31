@@ -341,11 +341,13 @@
     <div class="api-section-title">此分頁的 runtime 請求紀錄</div>
     <div id="runtimeApis"><span class="tag">載入中...</span></div>
     <div class="api-section-title">Codex AI 頁面 JS 除錯</div>
-    <div id="debugJsStatus" class="api-status">預設關閉。啟用後，支援 Crew 角色工具的 Codex 對話才能檢查目前頁面。</div>
+    <div id="debugJsStatus" class="api-status">預設關閉。允許後，Agent 可操作並檢查目前頁面；權限限 5 分鐘或 20 次。</div>
     <div class="api-toolbar">
-      <button id="enableDebugJsBtn" class="api-button">允許 Codex 除錯 5 分鐘</button>
+      <button id="enableDebugJsBtn" class="api-button">允許 Agent 操作 5 分鐘</button>
       <button id="disableDebugJsBtn" class="api-button secondary" disabled>立即關閉</button>
     </div>
+    <div class="api-section-title">Agent 訊息與進度</div>
+    <div id="agentActivity" class="api-status" role="log" aria-live="polite">尚無 Agent 進度訊息。執行任務後可關閉 popup；工具列圖示會顯示 RUN、WAIT、OK 或 ERR。</div>
   </div>
 
   <!-- Actions -->

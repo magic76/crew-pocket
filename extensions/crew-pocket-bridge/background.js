@@ -11,6 +11,8 @@ const PAGE_JS_DEBUG_KEY_PREFIX = 'crewPocketBridgePageJsDebug:';
 const PAGE_JS_DEBUG_TTL_MS = 5 * 60 * 1000;
 const PAGE_JS_DEBUG_MAX_RUNS = 20;
 const PAGE_JS_DEBUG_MAX_CODE_LENGTH = 8 * 1024;
+const AGENT_ACTIVITY_KEY = 'crewPocketBridgeAgentActivity';
+const MAX_AGENT_ACTIVITY = 40;
 const SENSITIVE_URL_KEY = /token|secret|password|auth|cookie|csrf|api[_-]?key|signature|session|email|phone|mobile|user[_-]?id|account[_-]?id/i;
 let ws = null;
 let reconnectTimer = null;
@@ -554,6 +556,25 @@ function connectBridge() {
           await settleUserMessage(cmd, 'FAILED');
           return;
         }
+        if (cmd.action === 'AGENT_MESSAGE') {
+          const state = ['started', 'progress', 'waiting', 'complete', 'blocked', 'error'].includes(String(cmd.state)) ? String(cmd.state) : 'progress';
+          const item = { state, message: String(cmd.message || '').replace(/\s+/g, ' ').trim().slice(0, 1000), timestamp: Date.now() };
+          if (!item.message) {
+            socket.send(JSON.stringify({ responseTo: cmd.id, status: 'ERROR', message: 'Agent message cannot be empty' }));
+            return;
+          }
+          const previous = await storageGet(AGENT_ACTIVITY_KEY).catch(() => []);
+          const activity = [...(Array.isArray(previous) ? previous : []), item].slice(-MAX_AGENT_ACTIVITY);
+          await storageSet({ [AGENT_ACTIVITY_KEY]: activity });
+          const badge = ({ started: 'RUN', progress: 'RUN', waiting: 'WAIT', complete: 'OK', blocked: 'STOP', error: 'ERR' })[state] || 'RUN';
+          try {
+            chrome.action.setBadgeText({ text: badge });
+            chrome.action.setBadgeBackgroundColor({ color: state === 'error' || state === 'blocked' ? '#dc2626' : state === 'complete' ? '#059669' : '#2563eb' });
+            chrome.action.setTitle({ title: `Crew Pocket Agent · ${state}: ${item.message.slice(0, 100)}` });
+          } catch (_) {}
+          socket.send(JSON.stringify({ responseTo: cmd.id, status: 'OK', data: { state, timestamp: item.timestamp } }));
+          return;
+        }
         let tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
         if (!tabs || tabs.length === 0) {
           tabs = await chrome.tabs.query({});
@@ -714,6 +735,34 @@ function connectBridge() {
           } finally {
             activeDebugExecutions.delete(tab.id);
           }
+          return;
+        }
+
+        if (['CLICK', 'TYPE', 'SCROLL'].includes(cmd.action) && cmd.requireDebugPermission === true) {
+          const key = pageJsDebugStorageKey(tab.id);
+          const permission = await storageGet(key).catch(() => null);
+          let pageMatchesPermission = false;
+          try {
+            const currentPage = new URL(tab.url);
+            pageMatchesPermission = permission?.origin === currentPage.origin && permission?.path === currentPage.pathname;
+          } catch (_) {}
+          if (!permission || permission.tabId !== tab.id || !pageMatchesPermission || permission.expiresAt <= Date.now() || permission.remainingRuns < 1) {
+            if (permission) await storageRemove(key).catch(() => {});
+            socket.send(JSON.stringify({ responseTo: cmd.id, status: 'ERROR', message: '請先在 extension popup 允許目前頁面操作；權限限 5 分鐘或 20 次' }));
+            return;
+          }
+          await storageSet({ [key]: { ...permission, remainingRuns: permission.remainingRuns - 1 } });
+          const action = { action: cmd.action };
+          if (typeof cmd.selector === 'string') action.selector = cmd.selector.slice(0, 500);
+          if (typeof cmd.text === 'string') action.text = cmd.text.slice(0, 2000);
+          if (typeof cmd.direction === 'string') action.direction = cmd.direction;
+          if (Number.isFinite(Number(cmd.y))) action.y = Math.max(0, Math.min(1000000, Number(cmd.y)));
+          chrome.tabs.sendMessage(tab.id, action, (result) => {
+            const error = chrome.runtime.lastError;
+            socket.send(JSON.stringify(error || result?.status !== 'SUCCESS'
+              ? { responseTo: cmd.id, status: 'ERROR', message: error?.message || result?.message || '頁面操作失敗' }
+              : { responseTo: cmd.id, status: 'OK', data: { ...result, tabId: tab.id } }));
+          });
           return;
         }
 
@@ -1057,6 +1106,16 @@ if (chrome.webRequest) {
 
 // 2. Forward content events to Termux
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === 'GET_AGENT_ACTIVITY') {
+    const trustedPopup = sender?.id === chrome.runtime.id && sender.url === chrome.runtime.getURL('popup.html');
+    if (!trustedPopup) {
+      sendResponse({ status: 'ERROR', error: '只有 extension popup 可讀取 Agent 狀態' });
+      return false;
+    }
+    storageGet(AGENT_ACTIVITY_KEY).then(items => sendResponse({ status: 'OK', data: Array.isArray(items) ? items.slice(-12).reverse() : [] }))
+      .catch(error => sendResponse({ status: 'ERROR', error: error.message }));
+    return true;
+  }
   if (message?.type === 'GET_PAGE_HTTP_STATUS') {
     const tabId = Number(message.tabId);
     if (!Number.isInteger(tabId) || tabId < 0) {

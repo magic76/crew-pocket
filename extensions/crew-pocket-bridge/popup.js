@@ -28,6 +28,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const debugJsStatus = document.getElementById('debugJsStatus');
   const enableDebugJsBtn = document.getElementById('enableDebugJsBtn');
   const disableDebugJsBtn = document.getElementById('disableDebugJsBtn');
+  const agentActivity = document.getElementById('agentActivity');
   const apiScanState = { pageUrl: '', pageTitle: '', tabId: null, candidates: [], pageStatus: null, challengeSignals: [], assetsScanned: 0 };
 
   // Menu Elements
@@ -109,6 +110,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (tab.panel === panelApi) {
         loadRuntimeApiRecords();
         loadDebugJsStatus();
+        loadAgentActivity();
       }
     });
   });
@@ -142,13 +144,26 @@ document.addEventListener('DOMContentLoaded', () => {
     if (active) {
       const minutes = Math.max(1, Math.ceil((Number(data.expiresAt) - Date.now()) / 60000));
       debugJsStatus.className = 'api-status warning';
-      debugJsStatus.textContent = `已啟用：目前頁面最多 ${minutes} 分鐘、剩餘 ${data.remainingRuns} 次。頁面切換或重新載入會自動關閉。`;
+      debugJsStatus.textContent = `已啟用：Agent 可操作及檢查目前頁面，最多 ${minutes} 分鐘、剩餘 ${data.remainingRuns} 次。頁面切換或重新載入會自動關閉。`;
     } else {
       debugJsStatus.className = 'api-status';
       debugJsStatus.textContent = response?.status === 'OK'
-        ? '預設關閉。啟用後，支援 Crew 角色工具的 Codex 對話才能檢查目前頁面。'
+        ? '預設關閉。啟用後，支援 Crew 角色工具的 Agent 可操作並檢查目前頁面。'
         : response?.error || '無法讀取 JS 除錯權限狀態。';
     }
+  }
+
+  async function loadAgentActivity() {
+    if (!agentActivity) return;
+    const response = await sendRuntimeMessage({ type: 'GET_AGENT_ACTIVITY' });
+    if (response?.status !== 'OK') {
+      agentActivity.textContent = response?.error || '無法讀取 Agent 訊息。';
+      return;
+    }
+    const items = response.data || [];
+    agentActivity.textContent = items.length
+      ? items.map(item => `[${new Date(item.timestamp).toLocaleTimeString()}] ${String(item.state || 'progress').toUpperCase()} · ${item.message}`).join('\n')
+      : '尚無 Agent 進度訊息。執行任務後可關閉 popup；工具列圖示會顯示 RUN、WAIT、OK 或 ERR。';
   }
 
   enableDebugJsBtn.addEventListener('click', async () => {
@@ -163,6 +178,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast(response?.error || '無法啟用頁面 JS 除錯');
     }
     await loadDebugJsStatus(tab);
+    await loadAgentActivity();
   });
 
   disableDebugJsBtn.addEventListener('click', async () => {
@@ -171,6 +187,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const response = await sendRuntimeMessage({ type: 'REVOKE_PAGE_JS_DEBUG', tabId: tab.id });
     if (response?.status === 'OK') showToast('已關閉目前分頁的 AI JS 除錯');
     await loadDebugJsStatus(tab);
+    await loadAgentActivity();
   });
 
   async function loadPageData() {

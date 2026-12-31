@@ -503,14 +503,22 @@
     // ⌨️ 4. Type Text into Input
     if (request.action === 'TYPE') {
       const input = document.querySelector(request.selector || 'input, textarea');
-      if (input) {
+      const text = String(request.text || '').slice(0, 2000);
+      if (input instanceof HTMLInputElement && input.type === 'password') {
+        sendResponse({ status: 'ERROR', message: '為保護帳號資料，Agent 不可輸入密碼欄位' });
+      } else if (input && !input.disabled && !input.readOnly && (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement || input.isContentEditable)) {
         input.focus();
-        input.value = request.text || '';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
+        if (input.isContentEditable) {
+          input.textContent = text;
+        } else {
+          const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(input, text);
+        }
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
         input.dispatchEvent(new Event('change', { bubbles: true }));
-        sendResponse({ status: 'SUCCESS', message: `已成功輸入文字: ${request.text}` });
+        sendResponse({ status: 'SUCCESS', message: `已在指定欄位輸入 ${text.length} 個字元` });
       } else {
-        sendResponse({ status: 'ERROR', message: `未找到輸入框: ${request.selector}` });
+        sendResponse({ status: 'ERROR', message: `未找到可編輯欄位或欄位不可編輯: ${request.selector}` });
       }
       return true;
     }
