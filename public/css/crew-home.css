@@ -1,5 +1,7 @@
 /* Crew Home — a real first-class view, not a full-width legacy Drawer. */
 body[data-primary-tab="crew"] > header { display: none !important; }
+/* Role selection is part of Crew management. Keep the assistant chat focused. */
+body[data-primary-tab="chat"] #workspace-selector-wrap { display: none !important; }
 body[data-primary-tab="crew"] #messages-container,
 body[data-primary-tab="crew"] #chat-composer-footer { display: none !important; }
 #drawer.crew-home-view {

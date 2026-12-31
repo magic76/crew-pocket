@@ -2428,13 +2428,27 @@ async function handleRoleSubmit(req, res) {
 }
 
 const activeChatRoles = new Set();
+const activeChatRoleCounts = new Map();
+const activeChatConversations = new Set();
+const activeChatNewRoles = new Set();
 const activeCompactRoles = new Set();
 async function handleChat(req, res, submittedBody = null) {
   let body;
   try { body = submittedBody || await parseJsonBody(req); }
   catch (_) { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'Invalid JSON body' })); }
   const roleId = requestedRoleId(body) || DEFAULT_ROLE_ID;
-  if (activeChatRoles.has(roleId) || crewAutoResponder.activeRoles.has(roleId) ||
+  const provider = normalizeProviderId(body.provider);
+  const conversationId = typeof body.conversation_id === 'string' ? body.conversation_id.trim() : '';
+  // Existing conversations have independent provider context and can run at
+  // the same time. A not-yet-created conversation has no stable key yet, so
+  // keep new-thread creation serialized per Role until the provider returns an ID.
+  const chatLockKey = conversationId
+    ? `${provider}:${conversationId}`
+    : `new:${roleId}`;
+  const roleHasActiveChats = (activeChatRoleCounts.get(roleId) || 0) > 0;
+  if (activeChatConversations.has(chatLockKey) ||
+      (conversationId ? activeChatNewRoles.has(roleId) : roleHasActiveChats) ||
+      crewAutoResponder.activeRoles.has(roleId) ||
       activeCompactRoles.has(roleId)) {
     res.writeHead(409, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ error: 'Role 正在處理其他工作', code: 'CONVERSATION_BUSY' }));
@@ -2444,7 +2458,6 @@ async function handleChat(req, res, submittedBody = null) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ error: 'Invalid request_id' }));
   }
-  const provider = normalizeProviderId(body.provider);
   if (!chatTurns.start(requestId, provider, body.conversation_id, { roleId, source: 'chat' })) {
     res.writeHead(409, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ error: 'Request already accepted', code: 'DUPLICATE_REQUEST', request_id: requestId }));
@@ -2452,9 +2465,21 @@ async function handleChat(req, res, submittedBody = null) {
   body = { ...body, request_id: requestId };
   console.log('[TurnLifecycle] ' + JSON.stringify({ request_id: requestId, provider,
     conversation_id: body.conversation_id || null, at: Date.now(), phase: 'accepted' }));
+  activeChatConversations.add(chatLockKey);
+  if (!conversationId) activeChatNewRoles.add(roleId);
+  const activeRoleCount = (activeChatRoleCounts.get(roleId) || 0) + 1;
+  activeChatRoleCounts.set(roleId, activeRoleCount);
   activeChatRoles.add(roleId);
   let released = false;
-  const release = () => { if (!released) { released = true; activeChatRoles.delete(roleId); } };
+  const release = () => {
+    if (released) return;
+    released = true;
+    activeChatConversations.delete(chatLockKey);
+    if (!conversationId) activeChatNewRoles.delete(roleId);
+    const remaining = Math.max(0, (activeChatRoleCounts.get(roleId) || 1) - 1);
+    if (remaining) activeChatRoleCounts.set(roleId, remaining);
+    else { activeChatRoleCounts.delete(roleId); activeChatRoles.delete(roleId); }
+  };
   res.once('finish', release);
   res.once('close', release);
   res.once('close', () => queueMicrotask(() => {

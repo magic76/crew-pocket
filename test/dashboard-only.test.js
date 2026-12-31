@@ -15,7 +15,7 @@ for (const id of ['crew-home-header-host', 'drawer', 'role-nav-list', 'crew-acti
   assert.ok(html.includes('id="' + id + '"'), id + ' must stay accessible');
 }
 assert.ok(html.includes('CREW DASHBOARD'));
-assert.ok(app.includes("setPrimaryTab('crew', { hapticFeedback: false, recordHistory: false })"));
+assert.ok(app.includes("setPrimaryTab('chat', { hapticFeedback: false, recordHistory: !resumeChatPage })"));
 assert.ok(app.includes("drawer?.classList.toggle('hidden', primaryTab !== 'crew')"));
 assert.equal(app.includes('CrewWorldHost'), false, 'home should never depend on the map');
 assert.ok(roleUi.includes('expectedRoleId: role.id'), 'Role conversations must remain owner-checked');

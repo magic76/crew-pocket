@@ -11,7 +11,7 @@ const controller = fs.readFileSync(path.join(root, 'public/js/cockpit.js'), 'utf
 assert.ok(html.includes('id="crew-attention-panel"'));
 assert.ok(html.includes('id="cockpit-status-line"'));
 assert.ok(html.includes('id="cockpit-refresh-btn"'));
-assert.ok(html.includes('data-primary-tab="crew"'));
+assert.ok(html.includes('data-primary-tab="chat"'));
 assert.ok(html.indexOf('id="role-nav-list"') > html.indexOf('id="crew-attention-panel"'));
 assert.ok(!html.includes('id="cockpit-switch"'), 'no redundant Focus/Command choice');
 assert.ok(!html.includes('id="cockpit-command-panel"'));

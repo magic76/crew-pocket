@@ -53,11 +53,12 @@ let prewarmRequest = null;
 let modelsCatalogRequest = null;
 let modelsCatalogLoaded = false;
 const HOME_WORKSPACE = '/data/data/com.termux/files/home';
-let currentWorkspace = localStorage.getItem('crew_current_workspace') || HOME_WORKSPACE;
+let currentWorkspace = HOME_WORKSPACE;
 let availableWorkspaces = [];
 let availableProjects = [];
 const DEFAULT_ROLE_ID = 'role-general';
-let currentRoleId = localStorage.getItem('crew_current_role') || '';
+// A specialist opened in the last visit must not receive the next launch's messages.
+let currentRoleId = DEFAULT_ROLE_ID;
 let availableRoles = [];
 let crewStatusByRole = new Map();
 let crewStatusRequest = null;
@@ -779,6 +780,10 @@ function roleWorkspace(role = roleMeta()) {
   return projectMeta(role.projectId)?.workspace || currentWorkspace || HOME_WORKSPACE;
 }
 
+function roleDisplayName(role) {
+  return role.id === DEFAULT_ROLE_ID && role.name === 'General' ? 'Pocket' : role.name;
+}
+
 function updateWorkspaceUI() {
   let role = roleMeta();
   if (!role) role = roleMeta(DEFAULT_ROLE_ID) || availableRoles[0] || null;
@@ -799,14 +804,14 @@ function updateWorkspaceUI() {
     const reportedState = status ? String(status.state || 'unknown') : 'unknown';
     const avatarState = reportedState === 'working' && status?.busy !== true ? 'unknown' : reportedState;
     if (workspaceIcon) workspaceIcon.innerHTML = roleAvatarMarkup(role, avatarState);
-    if (workspaceLabel) workspaceLabel.textContent = role.name;
+    if (workspaceLabel) workspaceLabel.textContent = roleDisplayName(role);
     if (headerRoleProject) headerRoleProject.textContent = projectLabel;
     const latest = roleLatestConversation(role.id);
     const workTitle = status?.currentWork?.title || status?.conversationTitle || latest?.title || '新工作';
     if (headerCurrentTask) headerCurrentTask.textContent = workTitle;
     if (workspaceSelectorBtn) {
-      workspaceSelectorBtn.title = `切換角色 · 目前 ${role.name} · ${projectLabel}`;
-      workspaceSelectorBtn.setAttribute('aria-label', `切換角色，目前為 ${role.name}`);
+      workspaceSelectorBtn.title = `切換角色 · 目前 ${roleDisplayName(role)} · ${projectLabel}`;
+      workspaceSelectorBtn.setAttribute('aria-label', `切換角色，目前為 ${roleDisplayName(role)}`);
       workspaceSelectorBtn.dataset.state = avatarState;
     }
     return;
@@ -814,7 +819,7 @@ function updateWorkspaceUI() {
 
   const meta = workspaceMeta();
   if (workspaceIcon) workspaceIcon.textContent = meta.icon;
-  if (workspaceLabel) workspaceLabel.textContent = 'General';
+  if (workspaceLabel) workspaceLabel.textContent = 'Pocket';
   if (headerRoleProject) headerRoleProject.textContent = compactWorkspaceLabel(meta);
   if (headerCurrentTask) headerCurrentTask.textContent = '新工作';
   if (workspaceSelectorBtn) {
@@ -1120,10 +1125,10 @@ function renderRoleNavigation() {
       '" data-crew-tone="' + escapeHtml(tone) + '" data-state="' + escapeHtml(state) +
       '" data-selected="' + selected + '">' +
       '<button type="button" data-role-nav-id="' + escapeHtml(role.id) +
-        '" aria-label="進入 ' + escapeHtml(role.name) + ' 的目前對話">' +
+        '" aria-label="進入 ' + escapeHtml(roleDisplayName(role)) + ' 的目前對話">' +
         (selected ? '<span class="crew-role-eyebrow">目前使用的 Agent</span>' : '') +
         roleAvatarMarkup(role, state) +
-        '<span class="crew-role-name">' + escapeHtml(role.name) + '</span>' +
+        '<span class="crew-role-name">' + escapeHtml(roleDisplayName(role)) + '</span>' +
         '<span class="crew-role-state" data-state="' + escapeHtml(state) + '">' +
           escapeHtml(stateName(state)) + '</span>' +
         '<span class="crew-role-work">' + escapeHtml(workDescription) + '</span>' +
@@ -1131,7 +1136,7 @@ function renderRoleNavigation() {
       (attention ? '<span class="crew-role-attention" aria-label="' + attention + ' 項需查看">' +
         attention + '</span>' : '') +
       '<button type="button" data-role-menu-btn="' + escapeHtml(role.id) +
-        '" aria-label="管理 ' + escapeHtml(role.name) + '" title="角色管理"><span aria-hidden="true">⋯</span></button>' +
+        '" aria-label="管理 ' + escapeHtml(roleDisplayName(role)) + '" title="角色管理"><span aria-hidden="true">⋯</span></button>' +
     '</article>';
   }).join('') : '<div class="crew-roster-loading">尚未建立 AI 角色。點擊右上角＋新增。</div>';
 
@@ -1161,7 +1166,7 @@ function renderRoleSwitcherOptions() {
     return '<button type="button" role="menuitemradio" aria-checked="' + selected +
       '" data-role-switch-id="' + escapeHtml(role.id) + '" class="crew-role-switcher-option' +
       (selected ? ' is-selected' : '') + '">' + roleAvatarMarkup(role, state) +
-      '<span class="crew-role-switcher-copy"><strong>' + escapeHtml(role.name) +
+      '<span class="crew-role-switcher-copy"><strong>' + escapeHtml(roleDisplayName(role)) +
       '</strong><small>' + escapeHtml(projectLabel) + ' · ' + escapeHtml(roleStateLabel(state)) +
       '</small></span>' + (selected ? '<span class="crew-role-switcher-check" aria-hidden="true">✓</span>' : '') +
       '</button>';
@@ -1954,7 +1959,7 @@ function activateRoleIdentity(role) {
 }
 
 let roleSelectionVersion = 0;
-async function selectRole(roleId, isCreatingNewChat = false) {
+async function selectRole(roleId, isCreatingNewChat = false, { startup = false } = {}) {
   if (!roleId) { closeWorkspaceModal(); return false; }
   const role = roleMeta(roleId);
   if (!role) { alert('找不到這個 Role。'); return false; }
@@ -1969,7 +1974,7 @@ async function selectRole(roleId, isCreatingNewChat = false) {
     if (!isCreatingNewChat) {
       // Runtime is the preferred current-work pointer; history is a fallback.
       // A temporary status failure must not erase or replace older work.
-      await loadCrewStatus({ force: true }).catch(error => {
+      await loadCrewStatus({ force: !startup }).catch(error => {
         console.warn('[Role Navigation] Status unavailable, trying saved history:', error);
       });
       if (version !== roleSelectionVersion) return false;
@@ -1988,7 +1993,11 @@ async function selectRole(roleId, isCreatingNewChat = false) {
         }
         if (typeof loadConversations === 'function') await loadConversations({ force: true });
         if (version !== roleSelectionVersion) return false;
-        const latest = roleLatestConversation(role.id);
+        // Legacy unassigned threads are visible in history, but never auto-open them as Pocket.
+        const latest = startup
+          ? window.getCachedConversations().find(item => item.roleId === role.id &&
+            item.roleAssignment === 'assigned' && !item.roleDeletedAt)
+          : roleLatestConversation(role.id);
         if (latest) target = { id: latest.id, provider: latest.provider };
         else if (window.getConversationHistoryLoadErrors?.()?.length) {
           throw new Error('部分 Provider 的歷史無法讀取，先保留目前對話；請重試切換。');
@@ -2021,6 +2030,16 @@ async function selectRole(roleId, isCreatingNewChat = false) {
     }
     if (version !== roleSelectionVersion) return false;
     if (pendingRuntime) window.applyPendingRoleRuntimeSettings?.(pendingRuntime, role.id);
+    if (startup) {
+      // Opening an empty assistant must not clear drafts, attachments or queued work.
+      const home = availableWorkspaces.find(item => item.id === 'home')?.path || HOME_WORKSPACE;
+      currentWorkspace = pendingRuntime?.workspace || home;
+      currentConversationId = null;
+      activateRoleIdentity(role);
+      if (messagesContainer) messagesContainer.textContent = '';
+      appendMessage('assistant', '今天想先做什麼？');
+      return true;
+    }
     if (isCreatingNewChat) await prepareNewRoleRuntime(role.id);
     if (version !== roleSelectionVersion) return false;
     activateRoleIdentity(role);
@@ -2040,9 +2059,7 @@ async function selectRole(roleId, isCreatingNewChat = false) {
     if (messagesContainer) {
       messagesContainer.innerHTML = '';
       if (typeof appendMessage === 'function') {
-        const projectLine = role.projectId ? '\n\n專案：' + roleProjectLabel(role) : '';
-        appendMessage('assistant', '🧠 ' + role.name + ' 已就位。' + projectLine +
-          '\n\n這是一段新的工作 Context；Role 的長期記憶仍會保留。');
+        appendMessage('assistant', '今天想先做什麼？');
       }
     }
     closeWorkspaceModal();

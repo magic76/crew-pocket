@@ -9,8 +9,8 @@ const chat = fs.readFileSync(path.join(root, 'public', 'js', 'chat.js'), 'utf8')
 const app = fs.readFileSync(path.join(root, 'public', 'js', 'app.js'), 'utf8');
 const premium = fs.readFileSync(path.join(root, 'public', 'css', 'style-premium.css'), 'utf8');
 
-// Role-first navigation: Crew Home is the root, and conversation is a child.
-assert.ok(html.includes('<body data-primary-tab="crew"'));
+// Chat opens first with Crew management one Back away.
+assert.ok(html.includes('<body data-primary-tab="chat"'));
 assert.ok(html.includes('id="crew-main-layout"'));
 assert.ok(html.includes('id="crew-open-settings-btn"'));
 assert.ok(html.includes('id="crew-settings-back-btn"'));
@@ -28,7 +28,10 @@ assert.equal(app.includes('setTaskCenterVisible'), false);
 // Header has no duplicate navigation triggers. Role identity remains primary.
 assert.equal(html.includes('id="menu-btn"'), false);
 assert.equal(html.includes('id="tools-menu-btn"'), false);
-assert.ok(html.includes('<button id="workspace-selector-btn"'), 'Role switcher remains the primary header control');
+assert.ok(html.includes('id="workspace-selector-wrap"'), 'specialist selection stays available in the Crew view');
+const crewHome = fs.readFileSync(path.join(root, 'public/css/crew-home.css'), 'utf8');
+assert.ok(crewHome.includes('body[data-primary-tab="chat"] #workspace-selector-wrap { display: none !important; }'),
+  'ordinary assistant chat does not expose Role switching in the header');
 assert.ok(html.includes('id="workspace-label"'));
 assert.ok(html.includes('id="header-current-task"'));
 assert.ok(ui.includes("const workTitle = status?.currentWork?.title || status?.conversationTitle || latest?.title || '新工作'"));
@@ -48,7 +51,7 @@ assert.equal(premium.includes('#task-center-modal'), false);
 // Crew is a top-level view, not a modal navigation dead end.
 assert.ok(premium.includes('#drawer,'));
 assert.ok(ui.includes("window.setPrimaryTab(open ? 'crew' : 'chat'"));
-assert.ok(app.includes("setPrimaryTab('crew', { hapticFeedback: false, recordHistory: false })"));
+assert.ok(app.includes("setPrimaryTab('chat', { hapticFeedback: false, recordHistory: !resumeChatPage })"));
 assert.ok(app.includes("window.addEventListener('popstate'"));
 
 // Context is understandable at a glance, but unknown budgets still show token usage rather than a fake percentage.
