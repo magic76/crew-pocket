@@ -2307,6 +2307,7 @@ function renderHistoryMessages(messages, convId, renderVersion, options = {}) {
 
 const conversationTabsElement = document.getElementById('conversation-tabs');
 const conversationTabNewButton = document.getElementById('conversation-tab-new');
+const conversationTabHistoryButton = document.getElementById('conversation-tab-history');
 const MAX_OPEN_CONVERSATION_TABS = 8;
 let initialConversationDraftRestored = false;
 
@@ -2316,6 +2317,26 @@ function conversationTabsStorageKey(roleId = currentStreamRoleId()) {
 
 function conversationDraftsStorageKey(roleId = currentStreamRoleId()) {
   return `crew_conversation_drafts:${encodeURIComponent(String(roleId || 'role-general'))}`;
+}
+
+function conversationUnreadStorageKey(roleId = currentStreamRoleId()) {
+  return `crew_conversation_unread:${encodeURIComponent(String(roleId || 'role-general'))}`;
+}
+
+function readUnreadConversations(roleId = currentStreamRoleId()) {
+  try {
+    const value = JSON.parse(localStorage.getItem(conversationUnreadStorageKey(roleId)) || '{}');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch (_) { return {}; }
+}
+
+function setConversationUnread(provider, conversationId, unread, roleId = currentStreamRoleId()) {
+  if (!conversationId) return;
+  const statuses = readUnreadConversations(roleId);
+  const key = conversationDraftKey(provider, conversationId);
+  if (unread) statuses[key] = Date.now();
+  else delete statuses[key];
+  localStorage.setItem(conversationUnreadStorageKey(roleId), JSON.stringify(statuses));
 }
 
 function conversationDraftKey(provider, conversationId) {
@@ -2408,6 +2429,8 @@ function renderConversationTabs() {
   const activeTab = rememberConversationTab(currentProvider, currentConversationId, headerTitle?.textContent);
   const activeKey = `${activeTab.provider}:${activeTab.id || '__new__'}`;
   const visibleTabs = readOpenConversationTabs(roleId);
+  const drafts = readConversationDrafts(roleId);
+  const unread = readUnreadConversations(roleId);
   conversationTabsElement.replaceChildren();
 
   visibleTabs.forEach((tab, index) => {
@@ -2438,6 +2461,17 @@ function renderConversationTabs() {
       activity.className = 'h-1.5 w-1.5 shrink-0 rounded-full bg-teal-300 animate-pulse';
       activity.setAttribute('aria-label', '回覆中');
       button.appendChild(activity);
+    } else if (unread[conversationDraftKey(tab.provider, tab.id)]) {
+      const status = document.createElement('span');
+      status.className = 'conversation-tab-status conversation-tab-unread';
+      status.textContent = '新回覆';
+      button.appendChild(status);
+    } else if (drafts[conversationDraftKey(tab.provider, tab.id)] &&
+        (drafts[conversationDraftKey(tab.provider, tab.id)].text || drafts[conversationDraftKey(tab.provider, tab.id)].imagePath)) {
+      const status = document.createElement('span');
+      status.className = 'conversation-tab-status';
+      status.textContent = '草稿';
+      button.appendChild(status);
     }
     const close = document.createElement('button');
     close.type = 'button';
@@ -2458,6 +2492,9 @@ function renderConversationTabs() {
       ? '先開副對話並保留草稿；目前回覆結束後即可送出' : '開啟副對話';
     conversationTabNewButton.setAttribute('aria-label', '開啟副對話');
   }
+  if (conversationTabHistoryButton) {
+    conversationTabHistoryButton.onclick = () => window.showRoleHistoryView?.(roleId);
+  }
   if (!initialConversationDraftRestored && promptInput && !promptInput.value && !uploadedImagePath) {
     restoreConversationDraft(currentProvider, currentConversationId);
     initialConversationDraftRestored = true;
@@ -2468,6 +2505,7 @@ async function activateConversationTab(tab, { skipRemember = false } = {}) {
   if (!tab) return false;
   if (!tab.id) return openNewConversationTab({ reuseCurrent: true, provider: tab.provider, skipRemember });
   if (tab.provider === currentProvider && tab.id === currentConversationId) return true;
+  setConversationUnread(tab.provider, tab.id, false);
   saveCurrentConversationDraft();
   if (!skipRemember) rememberConversationTab();
   const roleId = currentStreamRoleId();
@@ -2548,6 +2586,7 @@ function closeConversationTab(tab) {
 }
 
 conversationTabNewButton?.addEventListener('click', () => openNewConversationTab());
+conversationTabHistoryButton?.addEventListener('click', () => window.showRoleHistoryView?.(currentStreamRoleId()));
 window.renderConversationTabs = renderConversationTabs;
 
 // Load History for a Conversation
@@ -4218,6 +4257,9 @@ window.clearAndResetCurrentConversation = clearAndResetCurrentConversation;
     const interrupted = doneData?.completionState === 'interrupted' || executionResultState({ status: doneData?.status }) === 'interrupted' || executionResultState(doneData?.turn_result) === 'interrupted';
     const terminalUnknown = Boolean((doneData?.status && executionResultState({ status: doneData.status }) === 'unknown') || (isStructuredExecutionResult(doneData?.turn_result) && executionResultState(doneData.turn_result) === 'unknown'));
     const incomplete = !doneData || terminalUnknown || Boolean(doneData.error || interrupted || executionResultState(doneData.turn_result) === 'failed' || executionResultState({ status: doneData.status }) === 'failed');
+    if (!incomplete && (currentProvider !== streamProvider || currentConversationId !== streamConversationId)) {
+      setConversationUnread(streamProvider, streamConversationId, true, streamRoleId);
+    }
     if (!incomplete) {
       markProgressDone('phase:analysis');
       markProgressDone('phase:writing');
