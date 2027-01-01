@@ -40,11 +40,26 @@ required **before** enabling this MCP automatically for Pocket conversations.
 
 ## Browser extension tools
 
-A Role-bound standalone MCP process can also connect Antigravity to the
-Crew Pocket browser extension. Add this stdio server to that Role's dedicated
-Antigravity MCP configuration, with CREW_MCP_ROLE_ID set in the launch
-environment. Keep one MCP process per Role; do not put the config in a shared
-multi-Role runtime.
+Pocket's built-in Antigravity session can use these Extension tools
+through one MCP server registration. Pocket starts each AGY conversation with
+its selected Role ID in that AGY process's environment; Antigravity's stdio
+MCP child inherits that identity and the MCP server binds itself to that one
+Role. A new Role conversation therefore uses an AGY process with the matching
+Role identity. A generic prewarmed AGY process is not reused for a Role-bound
+session.
+
+Install the MCP dependencies once and register the server once in Antigravity
+CLI. Replace the path with the absolute path to this repository:
+
+```sh
+npm install --prefix mcp --omit=dev
+agy mcp add crew-pocket node -- /absolute/path/to/crew-pocket/mcp/server.mjs
+```
+
+This entry belongs in Antigravity's global `~/.gemini/config/mcp_config.json`.
+Do not hard-code `CREW_MCP_ROLE_ID` there; Pocket supplies the active
+conversation's Role ID when it starts AGY. If AGY is launched outside Pocket,
+the MCP server has no trusted Role ID and fails closed.
 
 The extension must be connected to Crew Pocket, and the user must click
 允許 Agent 操作 5 分鐘 in its popup before page inspection or actions.
@@ -61,9 +76,8 @@ Available tools:
 
 The standalone server calls the local Pocket endpoint at
 http://127.0.0.1:8000/api/extension/command. Start Pocket Runtime and connect
-the extension before using these tools. This is opt-in; it does not add a
-shared MCP server to Pocket's multi-Role Codex or Antigravity sessions.
-
+the extension before using these tools. MCP is scoped to one AGY conversation
+process at a time, preserving Role isolation.
 ## Tools
 
 - `crew_whoami`: own Role, Project and current Runtime pointer
