@@ -38,6 +38,46 @@ process-scoped and an MCP call doesn't prove which Codex Thread made it.
 Per-Role App Server instances or a verified per-Thread identity mechanism are
 required **before** enabling this MCP automatically for Pocket conversations.
 
+## Browser extension tools
+
+Pocket's built-in Antigravity session can use these Extension tools
+through one MCP server registration. Pocket starts each AGY conversation with
+its selected Role ID in that AGY process's environment; Antigravity's stdio
+MCP child inherits that identity and the MCP server binds itself to that one
+Role. A new Role conversation therefore uses an AGY process with the matching
+Role identity. A generic prewarmed AGY process is not reused for a Role-bound
+session.
+
+Install the MCP dependencies once and register the server once in Antigravity
+CLI. Replace the path with the absolute path to this repository:
+
+```sh
+npm install --prefix mcp --omit=dev
+agy mcp add crew-pocket node -- /absolute/path/to/crew-pocket/mcp/server.mjs
+```
+
+This entry belongs in Antigravity's global `~/.gemini/config/mcp_config.json`.
+Do not hard-code `CREW_MCP_ROLE_ID` there; Pocket supplies the active
+conversation's Role ID when it starts AGY. If AGY is launched outside Pocket,
+the MCP server has no trusted Role ID and fails closed.
+
+The extension must be connected to Crew Pocket, and the user must click
+允許 Agent 操作 5 分鐘 in its popup before page inspection or actions.
+That page grant expires after five minutes, twenty commands, navigation, or
+reload. The crew_extension_agent_message tool reports status without page
+access; the built-in Pocket chat stream also mirrors response progress to the
+extension while the extension is connected.
+
+Available tools:
+
+- crew_extension_page_eval: bounded JavaScript inspection of the current page
+- crew_extension_page_action: visible-page CLICK, TYPE, or SCROLL
+- crew_extension_agent_message: started/progress/waiting/complete/blocked/error status
+
+The standalone server calls the local Pocket endpoint at
+http://127.0.0.1:8000/api/extension/command. Start Pocket Runtime and connect
+the extension before using these tools. MCP is scoped to one AGY conversation
+process at a time, preserving Role isolation.
 ## Tools
 
 - `crew_whoami`: own Role, Project and current Runtime pointer
