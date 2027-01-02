@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Crew Pocket AI Bridge",
   "version": "1.5.0",
-  "description": "Bridge browser pages to Crew Pocket AI for consented page operation, self-verification, progress updates, DOM inspection, and API debugging.",
+  "description": "Bridge browser pages to Crew Pocket AI for browser-scoped page operation, self-verification, progress updates, DOM inspection, and API debugging.",
   "permissions": [
     "activeTab",
     "alarms",
