@@ -184,7 +184,11 @@ async function settleUserMessage(message, status) {
 
   if (!entry) return;
   if (status === 'DELIVERED') {
-    sendUserMessageStatus(entry, status, { inboundId: String(message.inboundId || '') });
+    sendUserMessageStatus(entry, status, {
+      inboundId: String(message.inboundId || ''),
+      dispatchStatus: String(message.dispatchStatus || 'queued'),
+      roleName: String(message.roleName || '').slice(0, 120)
+    });
   } else {
     sendUserMessageStatus(entry, 'FAILED', { error: String(message.error || 'Crew Pocket 拒收了訊息').slice(0, 240) });
   }
