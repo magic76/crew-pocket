@@ -61,17 +61,15 @@ Do not hard-code `CREW_MCP_ROLE_ID` there; Pocket supplies the active
 conversation's Role ID when it starts AGY. If AGY is launched outside Pocket,
 the MCP server has no trusted Role ID and fails closed.
 
-The extension must be connected to Crew Pocket, and the user must click
-允許 Agent 操作 5 分鐘 in its popup before page inspection or actions.
-That page grant expires after five minutes, twenty commands, navigation, or
-reload. The crew_extension_agent_message tool reports status without page
-access; the built-in Pocket chat stream also mirrors response progress to the
-extension while the extension is connected.
+The extension must be connected to Crew Pocket. Page tools are available
+without a per-use popup grant and target only the active HTTP or HTTPS browser
+tab. They do not provide local-file or desktop control. The built-in Pocket
+chat stream mirrors response progress to the extension while it is connected.
 
 Available tools:
 
-- crew_extension_page_eval: bounded JavaScript inspection of the current page
-- crew_extension_page_action: visible-page CLICK, TYPE, or SCROLL
+- crew_extension_page_eval: bounded JavaScript inspection of the active browser page
+- crew_extension_page_action: visible-page CLICK, TYPE into a non-password field, or SCROLL
 - crew_extension_agent_message: started/progress/waiting/complete/blocked/error status
 
 The standalone server calls the local Pocket endpoint at

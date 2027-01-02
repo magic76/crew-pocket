@@ -39,6 +39,7 @@ const { handleUsage } = require('./lib/usage');
 const { handleListFiles, handleReadFile, handleSaveFile, handleDeleteFile, handleTransferFile } = require('./lib/files');
 const { handleListPublicAssets } = require('./lib/public-assets');
 const { createExtensionBridge } = require('./lib/extension_bridge');
+const { createExtensionInboundHandler } = require('./lib/extension-inbound');
 const { getStorageReport, deleteMediaItems, getMediaThumbnail } = require('./lib/storage');
 const { getConversationSettings, getProviderConversationSettings, saveConversationSettings, saveConversationTitle, deleteConversationSettings } = require('./lib/conversation-settings');
 const { listWorkspaces, resolveWorkspace, createWorkspace } = require('./lib/workspaces');
@@ -342,6 +343,7 @@ async function handleAdbUpdate(req, res) {
 
 // Unified inbound message broker for Browser Extension and other external clients.
 const pendingInboundMessages = [];
+let activePocketRole = null;
 const inboundEventClients = new Set();
 const INBOUND_QUEUE_LIMIT = 50;
 let inboundMessageCounter = 0;
@@ -467,7 +469,13 @@ async function handleInboundMessage(req, res) {
   }
 }
 
-const extensionBridge = createExtensionBridge({ onInboundMessage: enqueueInboundMessage });
+const extensionBridge = createExtensionBridge({
+  onInboundMessage: createExtensionInboundHandler({
+    getActiveRole: () => activePocketRole,
+    enqueueFallback: enqueueInboundMessage,
+    roleSubmitter
+  })
+});
 const codexProvider = getProvider('codex');
 if (typeof codexProvider?.setExtensionCommandHandler === 'function') {
   codexProvider.setExtensionCommandHandler(command => extensionBridge.executeCommand(command));
@@ -2427,6 +2435,20 @@ async function handleRoleSubmit(req, res) {
   }
 }
 
+async function handleActivePocketRole(req, res) {
+  try {
+    const body = await parseJsonBody(req);
+    const role = await getRole(String(body.role_id || ''));
+    if (!role) throw new Error('找不到所選 Role');
+    activePocketRole = { id: role.id, name: String(role.name || role.id).slice(0, 120) };
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ success: true, role: activePocketRole }));
+  } catch (error) {
+    res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ success: false, error: error.message }));
+  }
+}
+
 const activeChatRoles = new Set();
 const activeChatRoleCounts = new Map();
 const activeChatConversations = new Set();
@@ -4266,6 +4288,8 @@ const server = http.createServer(async (req, res) => {
     return handleCrewStatusEvents(req, res);
   } else if (pathname === '/api/role-queue' && ['GET', 'POST'].includes(req.method)) {
     return handleRoleQueue(req, res, parsedUrl);
+  } else if (pathname === '/api/active-role' && req.method === 'POST') {
+    return handleActivePocketRole(req, res);
   } else if (pathname === '/api/role-runtime' && req.method === 'POST') {
     return handleRoleRuntime(req, res);
   } else if (pathname === '/api/crew-tool' && req.method === 'POST') {

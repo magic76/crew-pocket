@@ -27,7 +27,7 @@ test('Codex dynamic tools carry no model-selectable Role identity', () => {
   ].sort());
 });
 
-test('extension agent tools are role-bound, permission-gated and report progress', async () => {
+test('extension agent tools are role-bound, always available in the browser, and report progress', async () => {
   const commands = [];
   const tools = createCrewMcpTools({
     roleId: 'role-a',
@@ -39,7 +39,7 @@ test('extension agent tools are role-bound, permission-gated and report progress
     }
   });
   await tools.crew_extension_page_action({ action: 'CLICK', selector: '#save' });
-  assert.deepEqual(commands[0], { action: 'CLICK', selector: '#save', requireDebugPermission: true });
+  assert.deepEqual(commands[0], { action: 'CLICK', selector: '#save' });
   await tools.crew_extension_agent_message({ state: 'complete', message: '已完成並驗證' });
   assert.deepEqual(commands[1], { action: 'AGENT_MESSAGE', state: 'complete', message: '已完成並驗證' });
   await assert.rejects(tools.crew_extension_page_action({ action: 'DELETE', selector: '#item' }), /must be CLICK, TYPE, or SCROLL/);

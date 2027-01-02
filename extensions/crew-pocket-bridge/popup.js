@@ -26,8 +26,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const apiCandidates = document.getElementById('apiCandidates');
   const runtimeApis = document.getElementById('runtimeApis');
   const debugJsStatus = document.getElementById('debugJsStatus');
-  const enableDebugJsBtn = document.getElementById('enableDebugJsBtn');
-  const disableDebugJsBtn = document.getElementById('disableDebugJsBtn');
   const agentActivity = document.getElementById('agentActivity');
   const apiScanState = { pageUrl: '', pageTitle: '', tabId: null, candidates: [], pageStatus: null, challengeSignals: [], assetsScanned: 0 };
 
@@ -101,9 +99,11 @@ document.addEventListener('DOMContentLoaded', () => {
       tabs.forEach((t, i) => {
         if (i === idx) {
           t.btn.classList.add('active');
+          t.btn.setAttribute('aria-selected', 'true');
           t.panel.classList.add('active');
         } else {
           t.btn.classList.remove('active');
+          t.btn.setAttribute('aria-selected', 'false');
           t.panel.classList.remove('active');
         }
       });
@@ -116,12 +116,8 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   async function getTargetTab() {
-    let tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tabs || tabs.length === 0) {
-      tabs = await chrome.tabs.query({});
-    }
-    const webTab = tabs.find(t => t.url && !t.url.startsWith('chrome') && !t.url.startsWith('about:'));
-    return webTab || tabs[0];
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    return tabs.find(t => t.url && /^https?:\/\//.test(t.url)) || null;
   }
 
   function sendRuntimeMessage(message) {
@@ -135,22 +131,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function loadDebugJsStatus(tabOverride) {
     const tab = tabOverride || await getTargetTab();
-    if (!tab?.id) return;
-    const response = await sendRuntimeMessage({ type: 'GET_PAGE_JS_DEBUG_STATUS', tabId: tab.id });
-    const data = response?.data;
-    const active = response?.status === 'OK' && data?.active;
-    enableDebugJsBtn.disabled = Boolean(active);
-    disableDebugJsBtn.disabled = !active;
-    if (active) {
-      const minutes = Math.max(1, Math.ceil((Number(data.expiresAt) - Date.now()) / 60000));
-      debugJsStatus.className = 'api-status warning';
-      debugJsStatus.textContent = `已啟用：Agent 可操作及檢查目前頁面，最多 ${minutes} 分鐘、剩餘 ${data.remainingRuns} 次。頁面切換或重新載入會自動關閉。`;
-    } else {
-      debugJsStatus.className = 'api-status';
-      debugJsStatus.textContent = response?.status === 'OK'
-        ? '預設關閉。啟用後，支援 Crew 角色工具的 Agent 可操作並檢查目前頁面。'
-        : response?.error || '無法讀取 JS 除錯權限狀態。';
+    debugJsStatus.className = 'api-status';
+    if (!tab?.id) {
+      debugJsStatus.classList.add('warning');
+      debugJsStatus.textContent = '目前分頁不是一般網站。請切到 HTTP 或 HTTPS 網頁，Agent 才能操作。';
+      return;
     }
+    let pageHost = '目前網頁';
+    try { pageHost = new URL(tab.url).hostname || pageHost; } catch (_) {}
+    debugJsStatus.textContent = `目前分頁：${pageHost} · Agent 可直接檢查及操作。僅限瀏覽器，不操作本機檔案或桌面。`;
   }
 
   async function loadAgentActivity() {
@@ -169,29 +158,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const agentActivityRefresh = setInterval(loadAgentActivity, 1500);
   window.addEventListener('unload', () => clearInterval(agentActivityRefresh));
 
-  enableDebugJsBtn.addEventListener('click', async () => {
-    const tab = await getTargetTab();
-    if (!tab?.id) {
-      showToast('找不到要除錯的網頁分頁');
-      return;
-    }
-    enableDebugJsBtn.disabled = true;
-    const response = await sendRuntimeMessage({ type: 'ARM_PAGE_JS_DEBUG', tabId: tab.id });
-    if (response?.status !== 'OK') {
-      showToast(response?.error || '無法啟用頁面 JS 除錯');
-    }
-    await loadDebugJsStatus(tab);
-    await loadAgentActivity();
-  });
 
-  disableDebugJsBtn.addEventListener('click', async () => {
-    const tab = await getTargetTab();
-    if (!tab?.id) return;
-    const response = await sendRuntimeMessage({ type: 'REVOKE_PAGE_JS_DEBUG', tabId: tab.id });
-    if (response?.status === 'OK') showToast('已關閉目前分頁的 AI JS 除錯');
-    await loadDebugJsStatus(tab);
-    await loadAgentActivity();
-  });
 
   async function loadPageData() {
     seoTitle.textContent = '讀取中...';
