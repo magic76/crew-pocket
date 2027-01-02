@@ -227,6 +227,10 @@
       z-index: 200;
     }
     #panelApi { max-height: none; overflow: visible; }
+    .api-details { border-top: 1px solid #1e293b; margin-top: 10px; padding-top: 8px; }
+    .api-details summary { min-height: 40px; display: flex; align-items: center; color: #cbd5e1; font-size: 11px; font-weight: 700; cursor: pointer; }
+    .api-details[open] summary { color: #38bdf8; }
+    .api-details .tool-section { border: 0; margin: 0; padding: 2px 0 0; }
     #panelApi .api-intro { margin-bottom: 10px; }
     #panelApi .api-toolbar { flex-wrap: wrap; }
     #panelApi .api-toolbar .api-button { flex: 1 1 120px; min-height: 40px; }
@@ -368,8 +372,9 @@
       <div class="api-section-title">Agent 訊息與進度</div>
       <div id="agentActivity" class="api-status" role="log" aria-live="polite">尚無 Agent 進度訊息。執行任務後可關閉 popup；工具列圖示會顯示 RUN、WAIT、OK 或 ERR。</div>
     </div>
-    <div class="tool-section">
-      <div class="tool-section-heading">檢查 API 請求</div>
+    <details class="api-details">
+      <summary>進階：檢查 API 請求</summary>
+      <div class="tool-section">
       <div class="api-intro">只掃描目前頁面已載入的同源 JavaScript；不帶登入 Cookie、不呼叫外部 Reader。靜態結果只是候選，需由 runtime capture 確認。</div>
       <div class="api-toolbar">
         <button id="scanApiBtn" class="api-button">🧩 掃描頁面 API</button>
@@ -381,7 +386,8 @@
       <div id="apiCandidates"><span class="tag">尚未掃描</span></div>
       <div class="api-section-title">此分頁的 runtime 請求紀錄</div>
       <div id="runtimeApis"><span class="tag">載入中...</span></div>
-    </div>
+      </div>
+    </details>
   </div>
 
   <div id="toast" class="toast">已複製到剪貼簿！</div>
