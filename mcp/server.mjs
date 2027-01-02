@@ -122,9 +122,9 @@ addTool('crew_get_task_status', 'Read the progress and result of a task you own 
 addTool('crew_report_done', 'Submit findings for a running task assigned to your Role.',
   z.object({ taskId: bounded(80), summary: bounded(2000) }), args => tools.crew_report_done(args));
 
-addTool('crew_extension_page_eval', 'Inspect the current browser page with bounded JavaScript after the user enables page access in the extension popup.',
+addTool('crew_extension_page_eval', 'Inspect the active HTTP or HTTPS browser tab with bounded JavaScript.',
   z.object({ code: bounded(8192) }), args => tools.crew_extension_page_eval(args));
-addTool('crew_extension_page_action', 'Click, type into a non-password field, or scroll the current browser page after the user enables page access in the extension popup. Verify consequential state with read-only inspection.',
+addTool('crew_extension_page_action', 'Click, type into a non-password field, or scroll the active HTTP or HTTPS browser tab. Verify consequential state with read-only inspection.',
   z.object({ action: z.enum(['CLICK', 'TYPE', 'SCROLL']), selector: z.string().max(500).optional(),
     text: z.string().max(2000).optional(), direction: z.enum(['top', 'bottom']).optional(),
     y: z.number().min(0).max(1000000).optional() }), args => tools.crew_extension_page_action(args));
