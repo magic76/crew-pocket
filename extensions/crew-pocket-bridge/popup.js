@@ -137,7 +137,9 @@ document.addEventListener('DOMContentLoaded', () => {
       debugJsStatus.textContent = '目前分頁不是一般網站。請切到 HTTP 或 HTTPS 網頁，Agent 才能操作。';
       return;
     }
-    debugJsStatus.textContent = 'Agent 可直接檢查及操作目前瀏覽器分頁。Extension 不提供本機檔案或桌面操作。';
+    let pageHost = '目前網頁';
+    try { pageHost = new URL(tab.url).hostname || pageHost; } catch (_) {}
+    debugJsStatus.textContent = `目前分頁：${pageHost} · Agent 可直接檢查及操作。僅限瀏覽器，不操作本機檔案或桌面。`;
   }
 
   async function loadAgentActivity() {
