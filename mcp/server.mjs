@@ -36,7 +36,7 @@ const server = new McpServer({
   name: 'crew-pocket',
   version: '0.1.0'
 }, {
-  instructions: 'Tools operate as the already-bound Role. Never assume that a sent message was read or executed. Memory proposals are pending review, not retained memories.'
+  instructions: 'Tools operate as the already-bound Role. Never assume that a sent message was read or executed. For browser or UI code tasks, start with crew_extension_agent_message using state started, then use crew_extension_verify with concrete selectors and expected text after changes. Resolve failed checks, Console errors, and failed API requests and verify again before reporting complete. Completion is rejected until current-page verification passes. Memory proposals are pending review, not retained memories.'
 });
 
 function addTool(name, description, inputSchema, run) {
@@ -128,8 +128,11 @@ addTool('crew_extension_page_action', 'Click, type into a non-password field, or
   z.object({ action: z.enum(['CLICK', 'TYPE', 'SCROLL']), selector: z.string().max(500).optional(),
     text: z.string().max(2000).optional(), direction: z.enum(['top', 'bottom']).optional(),
     y: z.number().min(0).max(1000000).optional() }), args => tools.crew_extension_page_action(args));
-addTool('crew_extension_agent_message', 'Send a short state and progress message to the Crew Pocket extension popup and toolbar badge.',
+addTool('crew_extension_agent_message', 'Send Agent state and progress to the Extension. For browser or UI code tasks, start with state started (verification is required by default); state complete is rejected until a passing current-page verification exists. Set requireVerification=false only for work that does not change or validate browser UI.',
   z.object({ state: z.enum(['started', 'progress', 'waiting', 'complete', 'blocked', 'error']).optional(),
-    message: bounded(1000) }), args => tools.crew_extension_agent_message(args));
+    message: bounded(1000), requireVerification: z.boolean().optional() }), args => tools.crew_extension_agent_message(args));
+addTool('crew_extension_verify', 'Verify 1–10 visible browser UI assertions on the active page and collect fresh Console and API request errors. Use after code changes; fix failures and run again before reporting complete.',
+  z.object({ checks: z.array(z.object({ name: bounded(100), selector: bounded(500), textIncludes: z.string().max(200).optional(), visible: z.boolean().optional() })).min(1).max(10) }),
+  args => tools.crew_extension_verify(args));
 // stdout belongs exclusively to MCP JSON-RPC; do not console.log here.
 await serveStdio(() => server);
