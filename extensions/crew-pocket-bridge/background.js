@@ -7,9 +7,6 @@ const BRIDGE_RETRY_ALARM = 'crew-pocket-bridge-retry';
 const BRIDGE_HEARTBEAT_MS = 20 * 1000;
 const PAGE_HTTP_STATUS_KEY_PREFIX = 'crewPocketBridgePageHttpStatus:';
 const PAGE_HTTP_STATUS_TTL_MS = 5 * 60 * 1000;
-const PAGE_JS_DEBUG_KEY_PREFIX = 'crewPocketBridgePageJsDebug:';
-const PAGE_JS_DEBUG_TTL_MS = 5 * 60 * 1000;
-const PAGE_JS_DEBUG_MAX_RUNS = 20;
 const PAGE_JS_DEBUG_MAX_CODE_LENGTH = 8 * 1024;
 const AGENT_ACTIVITY_KEY = 'crewPocketBridgeAgentActivity';
 const MAX_AGENT_ACTIVITY = 40;
@@ -75,10 +72,6 @@ function sanitizeObservedUrl(value) {
 
 function pageHttpStatusStorageKey(tabId) {
   return `${PAGE_HTTP_STATUS_KEY_PREFIX}${Number(tabId)}`;
-}
-
-function pageJsDebugStorageKey(tabId) {
-  return `${PAGE_JS_DEBUG_KEY_PREFIX}${Number(tabId)}`;
 }
 
 function ensureUserMessageOutboxLoaded() {
@@ -575,12 +568,8 @@ function connectBridge() {
           socket.send(JSON.stringify({ responseTo: cmd.id, status: 'OK', data: { state, timestamp: item.timestamp } }));
           return;
         }
-        let tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        if (!tabs || tabs.length === 0) {
-          tabs = await chrome.tabs.query({});
-        }
-        // Find valid active web tab
-        const tab = tabs ? (tabs.find(t => t.url && /^https?:\/\//.test(t.url) && !t.url.includes('chrome://')) || tabs[0]) : null;
+        const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        const tab = tabs?.find(t => t.url && /^https?:\/\//.test(t.url)) || null;
         if (!tab || !tab.id) {
           socket.send(JSON.stringify({ responseTo: cmd.id, status: 'ERROR', message: 'No accessible web tab found' }));
           return;
@@ -599,19 +588,6 @@ function connectBridge() {
 
           activeDebugExecutions.add(tab.id);
           try {
-            const key = pageJsDebugStorageKey(tab.id);
-            const permission = await storageGet(key);
-            let pageMatchesPermission = false;
-            try {
-              const currentPage = new URL(tab.url);
-              pageMatchesPermission = permission?.origin === currentPage.origin && permission?.path === currentPage.pathname;
-            } catch (_) {}
-            if (!permission || permission.tabId !== tab.id || !pageMatchesPermission || permission.expiresAt <= Date.now() || permission.remainingRuns < 1) {
-              if (permission) await storageRemove(key).catch(() => {});
-              socket.send(JSON.stringify({ responseTo: cmd.id, status: 'ERROR', message: '目前分頁的 JS 除錯尚未啟用、頁面已變更或權限已到期；請重新啟用 5 分鐘' }));
-              return;
-            }
-            await storageSet({ [key]: { ...permission, remainingRuns: permission.remainingRuns - 1 } });
             let results;
             let injectionError = null;
             try {
@@ -738,20 +714,7 @@ function connectBridge() {
           return;
         }
 
-        if (['CLICK', 'TYPE', 'SCROLL'].includes(cmd.action) && cmd.requireDebugPermission === true) {
-          const key = pageJsDebugStorageKey(tab.id);
-          const permission = await storageGet(key).catch(() => null);
-          let pageMatchesPermission = false;
-          try {
-            const currentPage = new URL(tab.url);
-            pageMatchesPermission = permission?.origin === currentPage.origin && permission?.path === currentPage.pathname;
-          } catch (_) {}
-          if (!permission || permission.tabId !== tab.id || !pageMatchesPermission || permission.expiresAt <= Date.now() || permission.remainingRuns < 1) {
-            if (permission) await storageRemove(key).catch(() => {});
-            socket.send(JSON.stringify({ responseTo: cmd.id, status: 'ERROR', message: '請先在 extension popup 允許目前頁面操作；權限限 5 分鐘或 20 次' }));
-            return;
-          }
-          await storageSet({ [key]: { ...permission, remainingRuns: permission.remainingRuns - 1 } });
+        if (['CLICK', 'TYPE', 'SCROLL'].includes(cmd.action)) {
           const action = { action: cmd.action };
           if (typeof cmd.selector === 'string') action.selector = cmd.selector.slice(0, 500);
           if (typeof cmd.text === 'string') action.text = cmd.text.slice(0, 2000);
@@ -767,24 +730,6 @@ function connectBridge() {
         }
 
         if (cmd.action === 'ARM_API_RESPONSE_CAPTURE') {
-          if (cmd.requireDebugPermission === true) {
-            try {
-              const permission = await storageGet(pageJsDebugStorageKey(tab.id));
-              const currentPage = new URL(tab.url);
-              const allowed = permission?.tabId === tab.id
-                && permission.origin === currentPage.origin
-                && permission.path === currentPage.pathname
-                && permission.expiresAt > Date.now()
-                && permission.remainingRuns > 0;
-              if (!allowed) {
-                socket.send(JSON.stringify({ responseTo: cmd.id, status: 'ERROR', message: '請先在 extension popup 為目前頁面啟用 Codex 除錯，再開始 API 擷取' }));
-                return;
-              }
-            } catch (error) {
-              socket.send(JSON.stringify({ responseTo: cmd.id, status: 'ERROR', message: `無法確認 API 擷取權限：${String(error?.message || error).slice(0, 300)}` }));
-              return;
-            }
-          }
           const urlIncludes = typeof cmd.urlIncludes === 'string' ? cmd.urlIncludes.trim() : '';
           if (!urlIncludes || urlIncludes.length > 400 || urlIncludes.includes('*') || /[\r\n]/.test(urlIncludes)) {
             socket.send(JSON.stringify({ responseTo: cmd.id, status: 'ERROR', message: '請提供明確的 API URL 片段（1–400 字元，不接受萬用字元）' }));
@@ -1130,57 +1075,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     });
     return true;
   }
-  if (message?.type === 'GET_PAGE_JS_DEBUG_STATUS' || message?.type === 'ARM_PAGE_JS_DEBUG' || message?.type === 'REVOKE_PAGE_JS_DEBUG') {
-    const trustedPopup = sender?.id === chrome.runtime.id && sender.url === chrome.runtime.getURL('popup.html');
-    const tabId = Number(message.tabId);
-    if (!trustedPopup || !Number.isInteger(tabId) || tabId < 0) {
-      sendResponse({ status: 'ERROR', error: trustedPopup ? '分頁識別碼無效' : '只有 extension popup 可管理頁面 JS 除錯權限' });
-      return false;
-    }
-    const key = pageJsDebugStorageKey(tabId);
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      const tab = tabs?.[0];
-      if (!tab || tab.id !== tabId || !/^https?:\/\//.test(tab.url || '')) {
-        sendResponse({ status: 'ERROR', error: '請在要除錯的網頁分頁開啟 extension popup 後再操作' });
-        return;
-      }
-      const pageUrl = new URL(tab.url);
-      if (message.type === 'ARM_PAGE_JS_DEBUG') {
-        const permission = {
-          tabId,
-          origin: pageUrl.origin,
-          path: pageUrl.pathname,
-          expiresAt: Date.now() + PAGE_JS_DEBUG_TTL_MS,
-          remainingRuns: PAGE_JS_DEBUG_MAX_RUNS,
-          armedAt: Date.now()
-        };
-        chrome.storage.local.set({ [key]: permission }, () => {
-          const error = chrome.runtime.lastError;
-          sendResponse(error
-            ? { status: 'ERROR', error: error.message }
-            : { status: 'OK', data: { ...permission, active: true } });
-        });
-        return;
-      }
-      if (message.type === 'REVOKE_PAGE_JS_DEBUG') {
-        storageRemove(key).then(() => sendResponse({ status: 'OK', data: { active: false } }))
-          .catch(error => sendResponse({ status: 'ERROR', error: error.message }));
-        return;
-      }
-      chrome.storage.local.get(key, (result) => {
-        const permission = result?.[key];
-        let pageMatchesPermission = false;
-        try {
-          pageMatchesPermission = permission?.origin === pageUrl.origin && permission?.path === pageUrl.pathname;
-        } catch (_) {}
-        const active = Boolean(permission && permission.tabId === tabId && pageMatchesPermission
-          && permission.expiresAt > Date.now() && permission.remainingRuns > 0);
-        if (permission && !active) storageRemove(key).catch(() => {});
-        sendResponse({ status: 'OK', data: active ? { ...permission, active } : { active: false } });
-      });
-    });
-    return true;
-  }
   if (message?.type === 'USER_DIRECT_MESSAGE') {
     enqueueUserMessage(message, sender).then((response) => {
       sendResponse(response);
@@ -1221,12 +1115,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  chrome.storage.local.remove([pageHttpStatusStorageKey(tabId), pageJsDebugStorageKey(tabId)], () => { void chrome.runtime.lastError; });
+  chrome.storage.local.remove([pageHttpStatusStorageKey(tabId)], () => { void chrome.runtime.lastError; });
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status !== 'loading') return;
-  chrome.storage.local.remove([pageHttpStatusStorageKey(tabId), pageJsDebugStorageKey(tabId)], () => { void chrome.runtime.lastError; });
+  chrome.storage.local.remove([pageHttpStatusStorageKey(tabId)], () => { void chrome.runtime.lastError; });
 });
 
 if (chrome.alarms) {
