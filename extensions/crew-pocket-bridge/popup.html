@@ -7,7 +7,9 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      width: 330px;
+      width: 360px;
+      max-height: 600px;
+      overflow-y: auto;
       padding: 12px;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: #090d16;
@@ -118,6 +120,7 @@
       margin-bottom: 10px;
     }
     .tab-btn {
+      min-height: 36px;
       padding: 6px 2px;
       border: none;
       background: transparent;
@@ -140,7 +143,7 @@
       border-radius: 10px;
       padding: 10px;
       min-height: 160px;
-      max-height: 230px;
+      max-height: 420px;
       overflow-y: auto;
     }
     .panel.active { display: block; }
@@ -163,14 +166,31 @@
       line-height: 1.4;
       word-break: break-all;
     }
-    .actions {
-      display: flex;
-      gap: 6px;
+    .tool-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      margin: 2px 0 12px;
+    }
+    .tool-section {
+      border-top: 1px solid #1e293b;
+      padding-top: 10px;
       margin-top: 10px;
     }
+    .tool-section-heading {
+      color: #e2e8f0;
+      font-size: 11px;
+      font-weight: 700;
+      margin-bottom: 5px;
+    }
+    .tool-section-copy {
+      color: #94a3b8;
+      font-size: 10px;
+      line-height: 1.45;
+      margin-bottom: 7px;
+    }
     .action-btn {
-      flex: 1;
-      min-height: 36px;
+      min-height: 40px;
       border: none;
       border-radius: 8px;
       font-size: 11px;
@@ -206,7 +226,11 @@
       text-align: center;
       z-index: 200;
     }
-    #panelApi { max-height: 330px; }
+    #panelApi { max-height: 500px; }
+    #panelApi .api-intro { margin-bottom: 10px; }
+    #panelApi .api-toolbar { flex-wrap: wrap; }
+    #panelApi .api-toolbar .api-button { flex: 1 1 120px; min-height: 40px; }
+    .api-status[role="log"] { max-height: 110px; overflow-y: auto; }
     .api-intro {
       color: #94a3b8;
       font-size: 10px;
@@ -289,15 +313,15 @@
   </div>
 
   <!-- Tabs -->
-  <div class="tabs">
-    <button id="btnTabSeo" class="tab-btn active">🏷️ SEO 標籤</button>
-    <button id="btnTabSlides" class="tab-btn">🎠 輪播看板</button>
-    <button id="btnTabOptions" class="tab-btn">🔘 頁面選項</button>
-    <button id="btnTabApi" class="tab-btn">🧩 API</button>
+  <div class="tabs" role="tablist" aria-label="Extension 工具">
+    <button id="btnTabApi" class="tab-btn active" role="tab" aria-selected="true">🛠️ 工具</button>
+    <button id="btnTabSeo" class="tab-btn" role="tab" aria-selected="false">🏷️ SEO</button>
+    <button id="btnTabSlides" class="tab-btn" role="tab" aria-selected="false">🎠 輪播</button>
+    <button id="btnTabOptions" class="tab-btn" role="tab" aria-selected="false">🔘 按鈕</button>
   </div>
 
   <!-- Panel 1: SEO -->
-  <div id="panelSeo" class="panel active">
+  <div id="panelSeo" class="panel" role="tabpanel">
     <div class="item-box">
       <div class="item-label">📌 SEO 網頁標題 (Title)</div>
       <div id="seoTitle" class="item-content text-amber-300">讀取中...</div>
@@ -313,14 +337,14 @@
   </div>
 
   <!-- Panel 2: Slides / Banners -->
-  <div id="panelSlides" class="panel">
+  <div id="panelSlides" class="panel" role="tabpanel">
     <div id="slidesContainer" class="item-content">
       <div class="item-box">正在偵測輪播橫幅看板...</div>
     </div>
   </div>
 
   <!-- Panel 3: Options / Buttons -->
-  <div id="panelOptions" class="panel">
+  <div id="panelOptions" class="panel" role="tabpanel">
     <div class="item-label" style="margin-bottom:6px;">🔘 頁面主要按鈕與操作選項：</div>
     <div id="optionsContainer" style="display: flex; flex-wrap: wrap;">
       <span class="tag">讀取中...</span>
@@ -328,32 +352,40 @@
   </div>
 
   <!-- Panel 4: Local API Discovery -->
-  <div id="panelApi" class="panel">
-    <div class="api-intro">掃描目前分頁已載入的同源 JavaScript；不帶登入 Cookie、不呼叫外部 Reader。靜態結果只表示候選。</div>
-    <div class="api-toolbar">
-      <button id="scanApiBtn" class="api-button">🧩 掃描目前頁面</button>
-      <button id="sendApiFindingsBtn" class="api-button secondary" disabled>📤 傳回 Crew Pocket</button>
+  <div id="panelApi" class="panel active" role="tabpanel">
+    <div class="tool-section">
+      <div class="tool-section-heading">目前網頁</div>
+      <div class="tool-section-copy">快速檢查頁面內容，或直接標出可操作按鈕。</div>
+      <div class="tool-actions">
+        <button id="refreshBtn" class="action-btn btn-refresh" type="button">🔄 重新讀取頁面</button>
+        <button id="highlightBtn" class="action-btn btn-highlight" type="button">✨ 標出頁面按鈕</button>
+      </div>
     </div>
-    <div id="apiScanStatus" class="api-status" role="status">按「掃描目前頁面」解析同源腳本與已載入 chunks。</div>
-    <div id="apiPageStatus"></div>
-    <div class="api-section-title">靜態 endpoint 候選</div>
-    <div id="apiCandidates"><span class="tag">尚未掃描</span></div>
-    <div class="api-section-title">此分頁的 runtime 請求紀錄</div>
-    <div id="runtimeApis"><span class="tag">載入中...</span></div>
-    <div class="api-section-title">Codex AI 頁面 JS 除錯</div>
-    <div id="debugJsStatus" class="api-status">預設關閉。允許後，Agent 可操作並檢查目前頁面；權限限 5 分鐘或 20 次。</div>
-    <div class="api-toolbar">
-      <button id="enableDebugJsBtn" class="api-button">允許 Agent 操作 5 分鐘</button>
-      <button id="disableDebugJsBtn" class="api-button secondary" disabled>立即關閉</button>
+    <div class="tool-section">
+      <div class="tool-section-heading">讓 Agent 操作此分頁</div>
+      <div class="tool-section-copy">預設關閉。授權最多 5 分鐘或 20 次操作；切換分頁或重新載入會自動關閉。</div>
+      <div id="debugJsStatus" class="api-status">權限目前關閉。</div>
+      <div class="api-toolbar">
+        <button id="enableDebugJsBtn" class="api-button">允許 Agent 操作</button>
+        <button id="disableDebugJsBtn" class="api-button secondary" disabled>立即關閉</button>
+      </div>
+      <div class="api-section-title">Agent 訊息與進度</div>
+      <div id="agentActivity" class="api-status" role="log" aria-live="polite">尚無 Agent 進度訊息。執行任務後可關閉 popup；工具列圖示會顯示 RUN、WAIT、OK 或 ERR。</div>
     </div>
-    <div class="api-section-title">Agent 訊息與進度</div>
-    <div id="agentActivity" class="api-status" role="log" aria-live="polite">尚無 Agent 進度訊息。執行任務後可關閉 popup；工具列圖示會顯示 RUN、WAIT、OK 或 ERR。</div>
-  </div>
-
-  <!-- Actions -->
-  <div class="actions">
-    <button id="refreshBtn" class="action-btn btn-refresh">🔄 重新抓取資訊</button>
-    <button id="highlightBtn" class="action-btn btn-highlight">✨ 高亮網頁按鈕</button>
+    <div class="tool-section">
+      <div class="tool-section-heading">檢查 API 請求</div>
+      <div class="api-intro">只掃描目前頁面已載入的同源 JavaScript；不帶登入 Cookie、不呼叫外部 Reader。靜態結果只是候選，需由 runtime capture 確認。</div>
+      <div class="api-toolbar">
+        <button id="scanApiBtn" class="api-button">🧩 掃描頁面 API</button>
+        <button id="sendApiFindingsBtn" class="api-button secondary" disabled>📤 傳回 Crew Pocket</button>
+      </div>
+      <div id="apiScanStatus" class="api-status" role="status">按「掃描頁面 API」解析同源腳本與已載入 chunks。</div>
+      <div id="apiPageStatus"></div>
+      <div class="api-section-title">靜態 endpoint 候選</div>
+      <div id="apiCandidates"><span class="tag">尚未掃描</span></div>
+      <div class="api-section-title">此分頁的 runtime 請求紀錄</div>
+      <div id="runtimeApis"><span class="tag">載入中...</span></div>
+    </div>
   </div>
 
   <div id="toast" class="toast">已複製到剪貼簿！</div>
