@@ -1938,6 +1938,11 @@ function activateRoleIdentity(role) {
   if (!role) return null;
   currentRoleId = role.id;
   localStorage.setItem('crew_current_role', currentRoleId);
+  fetch('/api/active-role', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role_id: role.id })
+  }).catch(() => {});
   window.dispatchEvent(new CustomEvent('crew:role-selected'));
 
   const project = projectMeta(role.projectId);
