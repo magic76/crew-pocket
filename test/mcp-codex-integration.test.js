@@ -40,7 +40,7 @@ test('extension agent tools are role-bound, always available in the browser, and
   });
   await tools.crew_extension_page_action({ action: 'CLICK', selector: '#save' });
   assert.deepEqual(commands[0], { action: 'CLICK', selector: '#save' });
-  await tools.crew_extension_agent_message({ state: 'complete', message: '已完成並驗證' });
+  await tools.crew_extension_agent_message({ state: 'complete', message: '已完成並驗證', requireVerification: false });
   assert.deepEqual(commands[1], { action: 'AGENT_MESSAGE', state: 'complete', message: '已完成並驗證' });
   await assert.rejects(tools.crew_extension_page_action({ action: 'DELETE', selector: '#item' }), /must be CLICK, TYPE, or SCROLL/);
 });
@@ -106,7 +106,7 @@ test('Codex new threads advertise role tools while old threads are not rewritten
     onAbort: () => {}
   });
   assert.equal(calls[0].method, 'thread/start');
-  assert.equal(calls[0].params.dynamicTools.length, 22);
+  assert.equal(calls[0].params.dynamicTools.length, 23);
   assert.equal(events[0].roleToolsStatus, 'ready');
   assert.equal(provider.roleToolsByThread.get('thread-new'), 'role-a');
   assert.equal(provider.getRoleToolStatus('thread-new').status, 'ready');
