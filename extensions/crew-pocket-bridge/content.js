@@ -427,7 +427,12 @@
       if (request.clientMessageId === pendingClientMessageId) {
         if (request.status === 'DELIVERED') {
           deliveryConfirmed = true;
-          if (directMessageStatus) directMessageStatus.textContent = '✅ Crew Pocket 已確認收到訊息';
+          if (directMessageStatus) {
+            const roleName = String(request.roleName || '').trim();
+            directMessageStatus.textContent = request.dispatchStatus === 'waiting-for-pocket'
+              ? '📬 已送到 Pocket，等待 Pocket 接手'
+              : `✅ 已排入 Pocket 工作佇列${roleName ? `（${roleName}）` : ''}，可留在瀏覽器`;
+          }
         } else if (request.status === 'FAILED') {
           if (directMessageStatus) directMessageStatus.textContent = `❌ Crew Pocket 未能接收：${request.error || '請重試'}`;
         }
