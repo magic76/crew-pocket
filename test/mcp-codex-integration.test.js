@@ -17,13 +17,13 @@ function stubTransport() {
 
 test('Codex dynamic tools carry no model-selectable Role identity', () => {
   const tools = listCodexRoleTools();
-  assert.equal(tools.length, 22);
+  assert.equal(tools.length, 23);
   assert.equal(tools.some(tool => JSON.stringify(tool.inputSchema).includes('fromRoleId')), false);
   assert.equal(tools.some(tool => JSON.stringify(tool.inputSchema).includes('"roleId"')), false);
   assert.deepEqual(tools.map(t => t.name).sort(), [
     'crew_whoami','crew_list_roles','crew_get_inbox','crew_send_message','crew_request_social_publisher_schedule','crew_recall','crew_propose_memory','crew_handoff','crew_get_task_status','crew_report_done',
     'crew_context_propose','crew_context_list','crew_context_curate','crew_context_recall','crew_skill_list','crew_skill_get',
-    'crew_extension_page_eval','crew_extension_page_action','crew_extension_agent_message','crew_extension_debug_context','crew_extension_api_capture_start','crew_extension_api_response_read'
+    'crew_extension_page_eval','crew_extension_page_action','crew_extension_agent_message','crew_extension_verify','crew_extension_debug_context','crew_extension_api_capture_start','crew_extension_api_response_read'
   ].sort());
 });
 
