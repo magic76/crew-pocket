@@ -363,12 +363,8 @@
     </div>
     <div class="tool-section">
       <div class="tool-section-heading">讓 Agent 操作此分頁</div>
-      <div class="tool-section-copy">預設關閉。授權最多 5 分鐘或 20 次操作；切換分頁或重新載入會自動關閉。</div>
-      <div id="debugJsStatus" class="api-status">權限目前關閉。</div>
-      <div class="api-toolbar">
-        <button id="enableDebugJsBtn" class="api-button">允許 Agent 操作</button>
-        <button id="disableDebugJsBtn" class="api-button secondary" disabled>立即關閉</button>
-      </div>
+      <div class="tool-section-copy">Agent 可直接檢查及操作目前的網頁分頁；權限只作用於瀏覽器，不含本機檔案或桌面。</div>
+      <div id="debugJsStatus" class="api-status" role="status">正在確認目前分頁…</div>
       <div class="api-section-title">Agent 訊息與進度</div>
       <div id="agentActivity" class="api-status" role="log" aria-live="polite">尚無 Agent 進度訊息。執行任務後可關閉 popup；工具列圖示會顯示 RUN、WAIT、OK 或 ERR。</div>
     </div>
